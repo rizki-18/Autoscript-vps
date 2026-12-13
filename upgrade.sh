@@ -34,6 +34,14 @@ echo -e "${TLAV}Akun SSH dan Xray berisiko terhapus.${NC}"
 echo -e "${TLAV}Backup akun dulu lewat menu [12] Backup/Restore${NC}"
 echo -e "${TLAV}sebelum melanjutkan.${NC}"
 echo ""
+versi_terpasang=$(cat /etc/rizki18-versi 2>/dev/null || echo "-")
+versi_terbaru=$(curl -fsSL --connect-timeout 15 --retry 3 "$VERSI_URL" 2>/dev/null || echo "-")
+echo -e "${TLAV}Versi terpasang : ${NC}${TGOLD}$versi_terpasang${NC}"
+echo -e "${TLAV}Versi terbaru   : ${NC}${TGOLD}$versi_terbaru${NC}"
+if [ "$versi_terpasang" = "$versi_terbaru" ] && [ "$versi_terbaru" != "-" ]; then
+    echo -e "${TGOLD}Script sudah versi terbaru. Upgrade tidak diperlukan.${NC}"
+    echo ""
+fi
 read -p "$(echo -e "${TBLUE}Lanjutkan upgrade? [y/n]: ${NC}")" jawab
 if [ "$jawab" != "y" ] && [ "$jawab" != "Y" ]; then
     echo -e "${TLAV}Upgrade dibatalkan.${NC}"
