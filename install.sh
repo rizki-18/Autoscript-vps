@@ -7,6 +7,7 @@
 
 BASE_URL="https://raw.githubusercontent.com/rizki-18/Autoscript-vps/main/modul"
 SLOWDNS_URL="https://raw.githubusercontent.com/rizki-18/slowdns/main/slowdns.sh"
+VERSI_URL="https://raw.githubusercontent.com/rizki-18/Autoscript-vps/main/versi.txt"
 
 TPINK="\033[1;38;2;255;105;180m"
 TLAV="\033[1;38;2;195;150;255m"
@@ -119,6 +120,9 @@ else
     echo -e "${BRED}[x] Gagal mengunduh alat SlowDNS. Instalasi dihentikan!${NC}"
     exit 1
 fi
+
+# Penanda versi terpasang, diambil dari repo publik
+curl -fsSL --connect-timeout 15 --retry 3 -o /etc/rizki18-versi "$VERSI_URL" 2>/dev/null
 
 echo ""
 echo -e "${TPINK}==================================================${NC}"
