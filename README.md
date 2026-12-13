@@ -3,11 +3,15 @@
 
 **Powered by Rizki18_Project | Indonesia Pride 🇮🇩**
 
+Info & aturan akun: https://r18vpn.eu.cc
+
 ---
 
 ## 📌 Tentang Skrip Ini
 
-**Autoscript-vps** adalah *auto-installer* modern yang dirancang untuk memasang seluruh kebutuhan server VPN (SSH, Xray, WebSocket, dll) hanya dengan **satu baris perintah**. Dibangun dengan mengutamakan performa, efisiensi RAM, dan keamanan maksimal.
+**Autoscript-vps** adalah *auto-installer* modern yang dirancang untuk memasang seluruh kebutuhan server VPN (SSH, Xray, WebSocket, SlowDNS, dll) hanya dengan **satu baris perintah**. Dibangun dengan mengutamakan performa, efisiensi RAM, dan keamanan maksimal.
+
+Menu utamanya memakai warna gradasi **Lembayung** (pink → ungu → biru) di semua layar, ringan di RAM/CPU, dan sudah teruji puluhan sesi bersamaan.
 
 ---
 
@@ -18,6 +22,7 @@ Skrip ini mendukung penuh berbagai protokol *tunneling* modern yang terintegrasi
 * 🛡️ **SSH & VPN**
   * SSH SSL / Stunnel
   * SSH WebSocket (WS)
+  * SlowDNS (DNSTT) — internet nol pulsa nol kuota
 * 🚀 **Xray Core**
   * **Vmess** : TLS, NTLS (Non-TLS), gRPC
   * **Vless** : TLS, NTLS (Non-TLS), gRPC
@@ -25,6 +30,18 @@ Skrip ini mendukung penuh berbagai protokol *tunneling* modern yang terintegrasi
 * 🎮 **Layanan Ekstra**
   * **UDP Custom** (Mendukung panggilan suara & game online)
   * **BadVPN**
+
+---
+
+## ✨ Fitur Menu
+
+* Akun SSH & Xray multi-durasi (hari/jam/menit) dan trial otomatis
+* Hukuman multi-login otomatis 1 menit untuk SSH dan Xray
+* Domain per protokol — SSH, Xray, dan SlowDNS bisa memakai domain berbeda
+* Menu domain Cloudflare: buat subdomain A/NS, tambah/ganti akun
+* Monitor koneksi langsung (user SSH & Xray online)
+* Backup/restore data ke Telegram
+* Pembasmi malware, pengatur swap, auto-reboot, ganti banner
 
 ---
 
@@ -36,11 +53,11 @@ Berikut adalah daftar *port* standar yang akan otomatis dikonfigurasi dan siap d
 | :--- | :--- |
 | **Xray TLS / HTTPS / SSL** | `443` |
 | **SSH WebSocket / HTTP** | `80` |
+| **SlowDNS** | `53` (UDP) |
 | **UDP Custom** | `1 - 65535` |
 | **BadVPN** | `7300` |
 
 ---
-
 
 ## 🖥️ Kompatibilitas Sistem Operasi
 
@@ -55,11 +72,12 @@ Skrip ini dikembangkan agar tahan banting dan kompatibel dengan OS Linux berikut
 
 ## ⚠️ Persyaratan Wajib (Sebelum Instalasi)
 
-Sebelum mengeksekusi skrip, pastikan Anda telah menyiapkan 3 hal berikut:
+Sebelum mengeksekusi skrip, pastikan Anda telah menyiapkan hal berikut:
 
-1. **Password Instalasi** 🔑 (Diberikan oleh pihak Developer).
-2. **Email Aktif (Google/Gmail)** 📧 (Dibutuhkan untuk *generate* sertifikat SSL).
+1. **Password Instalasi** 🔑 (Untuk info password, tanyakan langsung kepada admin/kreator lewat WhatsApp/Telegram di bagian Kontak & Bantuan).
+2. **VPS dengan akses root** 🖥️ (Ubuntu/Debian sesuai daftar di atas).
 3. **Domain Aktif** 🌐 (Wajib sudah di-*pointing* ke IP VPS Anda dan menggunakan sistem Proxy/DNS dari **Cloudflare**).
+4. **Port UDP 53 dibuka** 📡 di firewall VPS, untuk layanan SlowDNS.
 
 ---
 
@@ -68,9 +86,18 @@ Sebelum mengeksekusi skrip, pastikan Anda telah menyiapkan 3 hal berikut:
 Login ke terminal VPS Anda sebagai pengguna **`root`**, lalu *copy-paste* perintah di bawah ini dan tekan `ENTER`:
 
 ```bash
-apt-get update -y && apt-get install wget -y && wget -qO install.sh https://github.com/rizki-18/Autoscript-vps/raw/refs/heads/main/install.sh && chmod +x install.sh && ./install.sh
+apt-get update -y && apt-get install curl -y && bash <(curl -fsSL https://raw.githubusercontent.com/rizki-18/Autoscript-vps/main/install.sh)
 ```
-![Tampilan Menu Skrip](https://raw.githubusercontent.com/rizki-18/Autoscript-vps/main/Screenshot_20260808-193454.png)
+
+
+![Tampilan Menu Skrip](tampilan-menu.jpg)
+
+---
+
+## 📝 Catatan
+
+* Modul di repo ini terenkripsi untuk mencegah comot-edit. Installer membukanya saat memasang.
+* Skrip ini untuk belajar dan dipakai di VPS sendiri. Risiko ditanggung pemakai.
 
 ---
 
@@ -82,4 +109,9 @@ Untuk dukungan teknis, pertanyaan, atau pemesanan skrip *custom*, silakan hubung
 * ✈️ **Telegram :** [klik di sini](https://t.me/mrapandi)
 
 ---
+
+## 📄 Lisensi
+
+MIT — lihat file [LICENSE](LICENSE). Nama Rizki18 wajib tetap tercantum.
+
 **&copy; 2026 Rizki18_Project. All Rights Reserved.**
