@@ -42,7 +42,8 @@ echo ""
 read -s -p "$(echo -e "${TBLUE}[?] Masukkan Password Instalasi : ${NC}")" input_password
 echo ""
 echo ""
-if [ "$input_password" != "(Rizki18)" ]; then
+sidik_jari=$(printf '%s' "$input_password" | sha256sum | cut -d' ' -f1)
+if [ "$sidik_jari" != "afbb8ed951afd2149841a6c17c65e5f816633f6d8ba1a9fc975482f1c8243954" ]; then
     echo -e "${BRED}[x] Akses Ditolak! Password yang Anda masukkan salah.${NC}"
     echo -e "${TLAV}Untuk info password, tanyakan langsung kepada admin/kreator lewat WhatsApp/Telegram di atas.${NC}"
     exit 1
