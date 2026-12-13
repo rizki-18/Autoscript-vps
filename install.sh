@@ -7,7 +7,6 @@
 
 BASE_URL="https://raw.githubusercontent.com/rizki-18/Autoscript-vps/main/modul"
 SLOWDNS_URL="https://raw.githubusercontent.com/rizki-18/slowdns/main/slowdns.sh"
-KUNCI="rizki18-lembayung-2026"
 
 TPINK="\033[1;38;2;255;105;180m"
 TLAV="\033[1;38;2;195;150;255m"
@@ -69,7 +68,7 @@ run_module() {
         echo -e "${BRED}[x] Gagal mengunduh modul $nama. Instalasi dihentikan!${NC}"
         rm -rf "$tmp"; exit 1
     fi
-    if ! base64 -d "$tmp/$nama.enc" | openssl enc -d -aes-256-cbc -pbkdf2 -iter 50000 -pass "pass:$KUNCI" -out "$tmp/$nama.sh" 2>/dev/null; then
+    if ! base64 -d "$tmp/$nama.enc" | openssl enc -d -aes-256-cbc -pbkdf2 -iter 50000 -pass "pass:$input_password" -out "$tmp/$nama.sh" 2>/dev/null; then
         echo -e "${BRED}[x] Gagal membuka modul $nama. Instalasi dihentikan!${NC}"
         rm -rf "$tmp"; exit 1
     fi
