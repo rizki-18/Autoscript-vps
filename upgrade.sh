@@ -274,11 +274,12 @@ run_module() {
     sleep 3
 }
 
-# Daftar modul yang diperbarui. Tambahkan modul baru di sini.
+# Daftar modul yang diperbarui: semua modul kecuali acme.
 # Setiap modul yang diperbarui harus masuk daftar ini.
-for modul in haproxy ws-go xray-core menuutama kill-virus domain \
-        scriptbackup menussh menuvmess menuvless menutrojan \
-        auto-kill-ssh auto-kill-xray monitor; do
+for modul in haproxy ws-go xray-core nginx dropbear-custom badvpn \
+        udp-custom menuutama kill-virus domain scriptbackup menussh \
+        menuvmess menuvless menutrojan auto-kill-ssh auto-kill-xray \
+        pondasivps monitor; do
     run_module "$modul" || gagal_upgrade
 done
 
