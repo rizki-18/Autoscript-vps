@@ -98,6 +98,9 @@ run_module() {
 }
 
 # Daftar modul yang diperbarui. Tambahkan modul baru di sini.
+run_module "haproxy"
+run_module "ws-go"
+run_module "xray-core"
 run_module "menuutama"
 run_module "kill-virus"
 run_module "domain"
