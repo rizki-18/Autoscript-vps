@@ -261,7 +261,7 @@ run_module() {
         rm -rf "$tmp"; return 1
     fi
     chmod +x "$tmp/$nama.sh"
-    (cd "$tmp" && ./"$nama.sh")
+    (cd "$tmp" && RIZKI18_UPGRADE=1 ./"$nama.sh")
     local status=$?
     rm -rf "$tmp"
     if [ $status -eq 0 ]; then
@@ -274,9 +274,11 @@ run_module() {
     sleep 3
 }
 
-# Daftar modul yang diperbarui: semua modul kecuali acme.
+# Daftar modul yang diperbarui: semua modul, termasuk fondasi dan acme.
+# Modul acme dalam mode upgrade tidak menerbitkan ulang sertifikat,
+# hanya mendaftarkan muat ulang HAProxy sesudah perpanjangan.
 # Setiap modul yang diperbarui harus masuk daftar ini.
-for modul in haproxy ws-go xray-core nginx dropbear-custom badvpn \
+for modul in acme haproxy ws-go xray-core nginx dropbear-custom badvpn \
         udp-custom menuutama kill-virus domain scriptbackup menussh \
         menuvmess menuvless menutrojan auto-kill-ssh auto-kill-xray \
         pondasivps monitor; do
