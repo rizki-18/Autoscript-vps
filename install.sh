@@ -87,7 +87,7 @@ STAGING=$(mktemp -d)
 trap 'rm -rf "$STAGING"' EXIT
 MODUL=(acme haproxy ws-go xray-core nginx dropbear-custom badvpn udp-custom \
        menuutama kill-virus domain scriptbackup menussh menuvmess menuvless \
-       menutrojan auto-kill-ssh auto-kill-xray pondasivps monitor)
+       menutrojan auto-kill-ssh auto-kill-xray pondasivps menuhysteria monitor)
 echo -e "${TLAV}Mengunduh dan memverifikasi semua modul...${NC}"
 if ! curl -fsSL --connect-timeout 15 --retry 3 -o "$STAGING/SHA256SUMS" "$MANIFEST_URL"; then
     echo -e "${BRED}[x] Gagal mengunduh daftar verifikasi modul. Instalasi dihentikan!${NC}"

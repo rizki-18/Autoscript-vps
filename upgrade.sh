@@ -101,7 +101,7 @@ buat_backup_otomatis() {
         etc/ssh_locked.db etc/ssh_trial.db
         etc/ssh_strikes.db etc/ssh_penalty.db
         etc/vmess_max_login.db etc/vless_max_login.db
-        etc/trojan_max_login.db
+        etc/trojan_max_login.db etc/hysteria_max_login.db
         etc/xray_penalty.db etc/xray_strikes.db etc/xray_penalty
         etc/xray usr/local/etc/xray/config.json
         etc/domain-vps.conf root/.domain_profiles
@@ -298,7 +298,7 @@ echo ""
 # jadi tidak ada versi program campur setengah baru setengah lama.
 MODUL=(acme haproxy ws-go xray-core nginx dropbear-custom badvpn udp-custom \
        menuutama kill-virus domain scriptbackup menussh menuvmess menuvless \
-       menutrojan auto-kill-ssh auto-kill-xray pondasivps monitor)
+       menutrojan auto-kill-ssh auto-kill-xray pondasivps menuhysteria monitor)
 echo -e "${TLAV}Mengunduh dan memverifikasi semua modul...${NC}"
 if [ ! -s "$STAGING/SHA256SUMS" ]; then
     if ! curl -fsSL --connect-timeout 15 --retry 3 -o "$STAGING/SHA256SUMS" "$MANIFEST_URL"; then
