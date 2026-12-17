@@ -8,6 +8,8 @@
 BASE_URL="https://raw.githubusercontent.com/rizki-18/Autoscript-vps/main/modul"
 SLOWDNS_URL="https://raw.githubusercontent.com/rizki-18/slowdns/main/slowdns.sh"
 VERSI_URL="https://raw.githubusercontent.com/rizki-18/Autoscript-vps/main/versi.txt"
+MANIFEST_URL="https://raw.githubusercontent.com/rizki-18/Autoscript-vps/main/SHA256SUMS"
+SLOWDNS_SUMS_URL="https://raw.githubusercontent.com/rizki-18/slowdns/main/SHA256SUMS"
 
 TPINK="\033[1;38;2;255;105;180m"
 TLAV="\033[1;38;2;195;150;255m"
@@ -24,6 +26,24 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 clear
+# --- DETEKSI INSTALL ULANG: berhenti sebelum mengubah apa pun ---
+penanda_lama=()
+for penanda in /etc/rizki18-versi /usr/local/bin/menu /etc/domain-vps.conf \
+        /usr/local/etc/xray/config.json /etc/systemd/system/xray.service \
+        /etc/systemd/system/dropbear.service /etc/vps-ssl/haproxy.pem; do
+    [ -e "$penanda" ] && penanda_lama+=("$penanda")
+done
+if [ ${#penanda_lama[@]} -gt 0 ]; then
+    echo -e "${BRED}==================================================${NC}"
+    echo -e "${BRED}  SCRIPT SUDAH TERPASANG DI VPS INI - BERHENTI   ${NC}"
+    echo -e "${BRED}==================================================${NC}"
+    echo -e "${TLAV}Versi terpasang: ${TGOLD}$(cat /etc/rizki18-versi 2>/dev/null || echo "-")${NC}"
+    echo -e "${TLAV}Install ulang dapat menghapus akun dan sertifikat lama.${NC}"
+    echo -e "${TLAV}Untuk memperbarui gunakan menu [16] Upgrade Script.${NC}"
+    echo -e "${TLAV}Untuk menghapus gunakan menu [17] Uninstall Script,${NC}"
+    echo -e "${TLAV}lalu install lagi sesudah VPS bersih / reinstall OS.${NC}"
+    exit 1
+fi
 echo -e "${TPINK}==================================================${NC}"
 echo -e "${BWHITE}      AUTO INSTALLER SCRIPT - RIZKI18 PROJECT     ${NC}"
 echo -e "${TGOLD}             >>> CIANJUR PRIDE <<<                ${NC}"
@@ -56,6 +76,46 @@ clear
 
 echo -e "${TLAV}Menyiapkan dependensi & system core...${NC}"
 export DEBIAN_FRONTEND=noninteractive
+if ! command -v curl >/dev/null 2>&1 || ! command -v openssl >/dev/null 2>&1 || ! command -v sha256sum >/dev/null 2>&1; then
+    apt-get update && apt-get install -y curl openssl ca-certificates coreutils
+fi
+
+# --- UNDUH + VERIFIKASI SEMUA MODUL DULU (staging) ---
+# Modul rusak/tidak cocok SHA256 menghentikan instalasi sebelum
+# apt upgrade dan sebelum modul pertama mengubah sistem.
+STAGING=$(mktemp -d)
+trap 'rm -rf "$STAGING"' EXIT
+MODUL=(acme haproxy ws-go xray-core nginx dropbear-custom badvpn udp-custom \
+       menuutama kill-virus domain scriptbackup menussh menuvmess menuvless \
+       menutrojan auto-kill-ssh auto-kill-xray pondasivps monitor)
+echo -e "${TLAV}Mengunduh dan memverifikasi semua modul...${NC}"
+if ! curl -fsSL --connect-timeout 15 --retry 3 -o "$STAGING/SHA256SUMS" "$MANIFEST_URL"; then
+    echo -e "${BRED}[x] Gagal mengunduh daftar verifikasi modul. Instalasi dihentikan!${NC}"
+    exit 1
+fi
+for nama in "${MODUL[@]}"; do
+    if ! curl -fsSL --connect-timeout 15 --retry 3 -o "$STAGING/$nama.enc" "$BASE_URL/$nama.enc"; then
+        echo -e "${BRED}[x] Gagal mengunduh modul $nama. Instalasi dihentikan!${NC}"
+        exit 1
+    fi
+    if ! grep " modul/$nama.enc$" "$STAGING/SHA256SUMS" | sed "s| modul/$nama.enc$| $STAGING/$nama.enc|" | sha256sum -c - >/dev/null 2>&1; then
+        echo -e "${BRED}[x] Verifikasi SHA256 modul $nama gagal. Instalasi dihentikan!${NC}"
+        exit 1
+    fi
+    # Password lewat fd, tidak tampil di daftar proses (ps aux).
+    if ! base64 -d "$STAGING/$nama.enc" | openssl enc -d -aes-256-cbc -pbkdf2 -iter 50000 -pass fd:3 -out "$STAGING/$nama.sh" 3<<<"$input_password" 2>/dev/null; then
+        echo -e "${BRED}[x] Gagal membuka modul $nama. Instalasi dihentikan!${NC}"
+        exit 1
+    fi
+    if ! bash -n "$STAGING/$nama.sh"; then
+        echo -e "${BRED}[x] Modul $nama rusak. Instalasi dihentikan!${NC}"
+        exit 1
+    fi
+    chmod +x "$STAGING/$nama.sh"
+done
+echo -e "${BGREEN}[OK] Semua modul terverifikasi.${NC}"
+echo ""
+
 apt-get update && apt-get upgrade -y
 apt-get install -y curl socat git nano lsof cron cpio wget build-essential zlib1g-dev openssl
 echo -e "${BGREEN}[OK] Dependensi berhasil dipasang!${NC}"
@@ -64,24 +124,8 @@ echo ""
 run_module() {
     local nama="$1"
     echo -e "${TGOLD}>>> Mengeksekusi Modul : ${BWHITE}$nama${NC}"
-    local tmp
-    tmp=$(mktemp -d)
-    if ! curl -fsSL --connect-timeout 15 --retry 3 -o "$tmp/$nama.enc" "$BASE_URL/$nama.enc"; then
-        echo -e "${BRED}[x] Gagal mengunduh modul $nama. Instalasi dihentikan!${NC}"
-        rm -rf "$tmp"; exit 1
-    fi
-    if ! base64 -d "$tmp/$nama.enc" | openssl enc -d -aes-256-cbc -pbkdf2 -iter 50000 -pass "pass:$input_password" -out "$tmp/$nama.sh" 2>/dev/null; then
-        echo -e "${BRED}[x] Gagal membuka modul $nama. Instalasi dihentikan!${NC}"
-        rm -rf "$tmp"; exit 1
-    fi
-    if ! bash -n "$tmp/$nama.sh"; then
-        echo -e "${BRED}[x] Modul $nama rusak. Instalasi dihentikan!${NC}"
-        rm -rf "$tmp"; exit 1
-    fi
-    chmod +x "$tmp/$nama.sh"
-    (cd "$tmp" && ./"$nama.sh")
+    (cd "$STAGING" && ./"$nama.sh")
     local status=$?
-    rm -rf "$tmp"
     if [ $status -eq 0 ]; then
         echo -e "${BGREEN}[OK] Modul $nama berhasil diinstal!${NC}"
     else
@@ -92,38 +136,33 @@ run_module() {
     sleep 3
 }
 
-run_module "acme"
-run_module "haproxy"
-run_module "ws-go"
-run_module "xray-core"
-run_module "nginx"
-run_module "dropbear-custom"
-run_module "badvpn"
-run_module "udp-custom"
-run_module "menuutama"
-run_module "kill-virus"
-run_module "domain"
-run_module "scriptbackup"
-run_module "menussh"
-run_module "menuvmess"
-run_module "menuvless"
-run_module "menutrojan"
-run_module "auto-kill-ssh"
-run_module "auto-kill-xray"
-run_module "pondasivps"
-run_module "monitor"
+for nama in "${MODUL[@]}"; do
+    run_module "$nama"
+done
 
 echo -e "${TGOLD}>>> Menyiapkan alat SlowDNS (belum diinstal)${NC}"
-if curl -fsSL --connect-timeout 15 --retry 3 -o /usr/bin/slowdns "$SLOWDNS_URL" && bash -n /usr/bin/slowdns; then
-    chmod +x /usr/bin/slowdns
+if curl -fsSL --connect-timeout 15 --retry 3 -o "$STAGING/slowdns.sh" "$SLOWDNS_URL" \
+    && curl -fsSL --connect-timeout 15 --retry 3 -o "$STAGING/SHA256SUMS.slowdns" "$SLOWDNS_SUMS_URL" \
+    && grep " slowdns.sh$" "$STAGING/SHA256SUMS.slowdns" | sed "s| slowdns.sh$| $STAGING/slowdns.sh|" | sha256sum -c - >/dev/null 2>&1 \
+    && bash -n "$STAGING/slowdns.sh"; then
+    install -m 755 "$STAGING/slowdns.sh" /usr/bin/slowdns
     echo -e "${BGREEN}[OK] Alat SlowDNS siap. Instal lewat menu SSH [5] sesudah NS domain didelegasikan.${NC}"
 else
-    echo -e "${BRED}[x] Gagal mengunduh alat SlowDNS. Instalasi dihentikan!${NC}"
+    echo -e "${BRED}[x] Gagal mengunduh/memverifikasi alat SlowDNS. Instalasi dihentikan!${NC}"
     exit 1
 fi
 
-# Penanda versi terpasang, diambil dari repo publik
-curl -fsSL --connect-timeout 15 --retry 3 -o /etc/rizki18-versi "$VERSI_URL" 2>/dev/null
+# Penanda versi: unduh staging, verifikasi hash + format, baru pasang.
+if curl -fsSL --connect-timeout 15 --retry 3 -o "$STAGING/versi.txt" "$VERSI_URL" \
+    && grep " versi.txt$" "$STAGING/SHA256SUMS" | sed "s| versi.txt$| $STAGING/versi.txt|" | sha256sum -c - >/dev/null 2>&1 \
+    && grep -Eq '^[0-9]+\.[0-9]+$' "$STAGING/versi.txt"; then
+    install -m 644 "$STAGING/versi.txt" /etc/rizki18-versi
+else
+    echo -e "${BRED}[x] Gagal memverifikasi penanda versi. Instalasi dihentikan!${NC}"
+    exit 1
+fi
+trap - EXIT
+rm -rf "$STAGING"
 
 echo ""
 echo -e "${TPINK}==================================================${NC}"

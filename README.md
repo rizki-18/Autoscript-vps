@@ -40,7 +40,7 @@ Skrip ini mendukung penuh berbagai protokol *tunneling* modern yang terintegrasi
 * Domain per protokol — SSH, Xray, dan SlowDNS bisa memakai domain berbeda
 * Menu domain Cloudflare: buat subdomain A/NS, tambah/ganti akun
 * Monitor koneksi langsung (user SSH & Xray online)
-* Backup/restore data ke Telegram
+* Backup/restore data lengkap ke Telegram, terenkripsi dengan password backup
 * Pembasmi malware, pengatur swap, auto-reboot, ganti banner
 
 ---
@@ -97,6 +97,10 @@ apt-get update -y && apt-get install curl -y && bash <(curl -fsSL https://raw.gi
 ## 📝 Catatan
 
 * Modul di repo ini terenkripsi untuk mencegah comot-edit. Installer membukanya saat memasang.
+* Installer berhenti bila script sudah terpasang, agar akun dan sertifikat lama tidak rusak. Untuk memperbarui gunakan menu [16] Upgrade Script.
+* Semua modul dan unduhan binary diverifikasi SHA256 di staging sebelum dijalankan atau menimpa file lama.
+* Backup Telegram terenkripsi; simpan password backup baik-baik karena file tidak bisa dibuka tanpa password itu.
+* Uninstall menu [17] membersihkan layanan, akun, config, sertifikat, cron, dan sisa script. Paket sistem dan SSH penyedia tetap dibiarkan.
 * Skrip ini untuk belajar dan dipakai di VPS sendiri. Risiko ditanggung pemakai.
 
 ---

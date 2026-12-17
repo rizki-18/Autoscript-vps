@@ -8,6 +8,8 @@
 BASE_URL="https://raw.githubusercontent.com/rizki-18/Autoscript-vps/main/modul"
 VERSI_URL="https://raw.githubusercontent.com/rizki-18/Autoscript-vps/main/versi.txt"
 SLOWDNS_URL="https://raw.githubusercontent.com/rizki-18/slowdns/main/slowdns.sh"
+MANIFEST_URL="https://raw.githubusercontent.com/rizki-18/Autoscript-vps/main/SHA256SUMS"
+SLOWDNS_SUMS_URL="https://raw.githubusercontent.com/rizki-18/slowdns/main/SHA256SUMS"
 
 TPINK="\033[1;38;2;255;105;180m"
 TLAV="\033[1;38;2;195;150;255m"
@@ -37,7 +39,15 @@ echo -e "${TLAV}Upgrade juga membuat backup otomatis sebelum mulai${NC}"
 echo -e "${TLAV}dan mengembalikan data akun sesudah selesai.${NC}"
 echo ""
 versi_terpasang=$(cat /etc/rizki18-versi 2>/dev/null || echo "-")
-versi_terbaru=$(curl -fsSL --connect-timeout 15 --retry 3 "$VERSI_URL" 2>/dev/null || echo "-")
+STAGING=$(mktemp -d)
+trap 'rm -rf "$STAGING"' EXIT
+versi_terbaru="-"
+if curl -fsSL --connect-timeout 15 --retry 3 -o "$STAGING/SHA256SUMS" "$MANIFEST_URL" 2>/dev/null \
+    && curl -fsSL --connect-timeout 15 --retry 3 -o "$STAGING/versi.txt" "$VERSI_URL" 2>/dev/null \
+    && grep " versi.txt$" "$STAGING/SHA256SUMS" | sed "s| versi.txt$| $STAGING/versi.txt|" | sha256sum -c - >/dev/null 2>&1 \
+    && grep -Eq '^[0-9]+\.[0-9]+$' "$STAGING/versi.txt"; then
+    versi_terbaru=$(cat "$STAGING/versi.txt")
+fi
 echo -e "${TLAV}Versi terpasang : ${NC}${TGOLD}$versi_terpasang${NC}"
 echo -e "${TLAV}Versi terbaru   : ${NC}${TGOLD}$versi_terbaru${NC}"
 if [ "$versi_terpasang" = "$versi_terbaru" ] && [ "$versi_terbaru" != "-" ]; then
@@ -89,17 +99,23 @@ buat_backup_otomatis() {
         etc/passwd etc/shadow etc/group etc/gshadow
         etc/ssh_expired.db etc/ssh_max_login.db
         etc/ssh_locked.db etc/ssh_trial.db
+        etc/ssh_strikes.db etc/ssh_penalty.db
         etc/vmess_max_login.db etc/vless_max_login.db
         etc/trojan_max_login.db
+        etc/xray_penalty.db etc/xray_strikes.db etc/xray_penalty
         etc/xray usr/local/etc/xray/config.json
         etc/domain-vps.conf root/.domain_profiles
-        etc/vps-ssl etc/slowdns
+        etc/vps-ssl etc/slowdns etc/dropbear
         etc/systemd/system/slowdns.service
         etc/issue.net etc/backup.conf
+        etc/haproxy/haproxy.cfg etc/nginx/sites-available/kamuflase
+        usr/bin/udp/config.json etc/fail2ban/jail.local
+        etc/iptables/rules.v4 etc/iptables/rules.v6
     )
     for d in /root/.acme.sh/*_ecc; do
         [ -d "$d" ] && kandidat+=("${d#/}")
     done
+    [ -f /root/.acme.sh/account.conf ] && kandidat+=("root/.acme.sh/account.conf")
     for p in "${kandidat[@]}"; do
         [ -e "/$p" ] && ada+=("$p")
     done
@@ -179,7 +195,24 @@ restore_backup_otomatis() {
     [ -f "$staging/etc/systemd/system/slowdns.service" ] && \
         cp -a "$staging/etc/systemd/system/slowdns.service" /etc/systemd/system/slowdns.service
     [ -f "$staging/etc/issue.net" ] && cp -a "$staging/etc/issue.net" /etc/issue.net
-    [ -f "$staging/etc/backup.conf" ] && cp -a "$staging/etc/backup.conf" /etc/backup.conf
+    [ -f "$staging/etc/backup.conf" ] && cp -a "$staging/etc/backup.conf" /etc/backup.conf && chmod 600 /etc/backup.conf
+    if [ -d "$staging/etc/dropbear" ]; then
+        mkdir -p /etc/dropbear
+        cp -a "$staging/etc/dropbear/." /etc/dropbear/ 2>/dev/null
+        chmod 600 /etc/dropbear/dropbear_*_host_key 2>/dev/null
+    fi
+    [ -f "$staging/etc/haproxy/haproxy.cfg" ] && mkdir -p /etc/haproxy && cp -a "$staging/etc/haproxy/haproxy.cfg" /etc/haproxy/haproxy.cfg
+    [ -f "$staging/etc/nginx/sites-available/kamuflase" ] && mkdir -p /etc/nginx/sites-available && cp -a "$staging/etc/nginx/sites-available/kamuflase" /etc/nginx/sites-available/kamuflase
+    [ -f "$staging/usr/bin/udp/config.json" ] && mkdir -p /usr/bin/udp && cp -a "$staging/usr/bin/udp/config.json" /usr/bin/udp/config.json && chmod 600 /usr/bin/udp/config.json
+    [ -f "$staging/etc/fail2ban/jail.local" ] && mkdir -p /etc/fail2ban && cp -a "$staging/etc/fail2ban/jail.local" /etc/fail2ban/jail.local
+    [ -f "$staging/etc/iptables/rules.v4" ] && mkdir -p /etc/iptables && cp -a "$staging/etc/iptables/rules.v4" /etc/iptables/rules.v4
+    [ -f "$staging/etc/iptables/rules.v6" ] && mkdir -p /etc/iptables && cp -a "$staging/etc/iptables/rules.v6" /etc/iptables/rules.v6
+    if [ -d "$staging/etc/xray_penalty" ]; then
+        mkdir -p /etc/xray_penalty
+        cp -a "$staging/etc/xray_penalty/." /etc/xray_penalty/ 2>/dev/null
+        chmod 700 /etc/xray_penalty 2>/dev/null
+    fi
+    chmod 600 /etc/vps-ssl/private.key /etc/vps-ssl/haproxy.pem /usr/local/etc/xray/config.json 2>/dev/null
     # Akun SSH: gabungkan yang hilang, jangan timpa akun sistem
     if [ -f "$staging/etc/passwd" ]; then
         while IFS=: read -r user pass uid gid info home shell; do
@@ -194,8 +227,11 @@ restore_backup_otomatis() {
                         cp -a /etc/skel/. "$home/" 2>/dev/null
                         chown -R "$uid:$gid" "$home" 2>/dev/null
                     fi
-                elif ! grep -q "^${user}:" /etc/shadow; then
-                    grep "^${user}:" "$staging/etc/shadow" >> /etc/shadow 2>/dev/null
+                else
+                    # Akun sudah ada: password dari backup yang berlaku.
+                    grep -v "^${user}:" /etc/shadow > "$staging/shadow.baru" 2>/dev/null
+                    grep "^${user}:" "$staging/etc/shadow" >> "$staging/shadow.baru" 2>/dev/null
+                    cat "$staging/shadow.baru" > /etc/shadow
                 fi
             fi
         done < "$staging/etc/passwd"
@@ -206,6 +242,7 @@ restore_backup_otomatis() {
     systemctl daemon-reload 2>/dev/null
     systemctl restart xray 2>/dev/null
     systemctl reload haproxy 2>/dev/null || systemctl restart haproxy 2>/dev/null
+    systemctl restart nginx dropbear udp-custom 2>/dev/null
     if systemctl is-enabled slowdns >/dev/null 2>&1; then
         systemctl restart slowdns 2>/dev/null
     fi
@@ -235,7 +272,7 @@ gagal_upgrade() {
 }
 
 # Terputus di tengah (Ctrl+C / terminal mati): data tetap dikembalikan
-trap 'echo ""; gagal_upgrade' INT TERM
+trap 'echo ""; gagal_upgrade' INT TERM HUP
 
 if ! buat_backup_otomatis; then
     echo -e "${BRED}[x] Upgrade dihentikan demi keamanan data akun.${NC}"
@@ -243,27 +280,47 @@ if ! buat_backup_otomatis; then
 fi
 echo ""
 
+# --- UNDUH + VERIFIKASI SEMUA MODUL DULU ---
+# Kegagalan unduh/verifikasi terjadi sebelum modul pertama jalan,
+# jadi tidak ada versi program campur setengah baru setengah lama.
+MODUL=(acme haproxy ws-go xray-core nginx dropbear-custom badvpn udp-custom \
+       menuutama kill-virus domain scriptbackup menussh menuvmess menuvless \
+       menutrojan auto-kill-ssh auto-kill-xray pondasivps monitor)
+echo -e "${TLAV}Mengunduh dan memverifikasi semua modul...${NC}"
+if [ ! -s "$STAGING/SHA256SUMS" ]; then
+    if ! curl -fsSL --connect-timeout 15 --retry 3 -o "$STAGING/SHA256SUMS" "$MANIFEST_URL"; then
+        echo -e "${BRED}[x] Gagal mengunduh daftar verifikasi modul.${NC}"
+        gagal_upgrade
+    fi
+fi
+for nama in "${MODUL[@]}"; do
+    if ! curl -fsSL --connect-timeout 15 --retry 3 -o "$STAGING/$nama.enc" "$BASE_URL/$nama.enc"; then
+        echo -e "${BRED}[x] Gagal mengunduh modul $nama.${NC}"
+        gagal_upgrade
+    fi
+    if ! grep " modul/$nama.enc$" "$STAGING/SHA256SUMS" | sed "s| modul/$nama.enc$| $STAGING/$nama.enc|" | sha256sum -c - >/dev/null 2>&1; then
+        echo -e "${BRED}[x] Verifikasi SHA256 modul $nama gagal.${NC}"
+        gagal_upgrade
+    fi
+    # Password lewat fd, tidak tampil di daftar proses (ps aux).
+    if ! base64 -d "$STAGING/$nama.enc" | openssl enc -d -aes-256-cbc -pbkdf2 -iter 50000 -pass fd:3 -out "$STAGING/$nama.sh" 3<<<"$input_password" 2>/dev/null; then
+        echo -e "${BRED}[x] Gagal membuka modul $nama.${NC}"
+        gagal_upgrade
+    fi
+    if ! bash -n "$STAGING/$nama.sh"; then
+        echo -e "${BRED}[x] Modul $nama rusak.${NC}"
+        gagal_upgrade
+    fi
+    chmod +x "$STAGING/$nama.sh"
+done
+echo -e "${BGREEN}[OK] Semua modul terverifikasi.${NC}"
+echo ""
+
 run_module() {
     local nama="$1"
     echo -e "${TGOLD}>>> Mengeksekusi Modul : ${BWHITE}$nama${NC}"
-    local tmp
-    tmp=$(mktemp -d)
-    if ! curl -fsSL --connect-timeout 15 --retry 3 -o "$tmp/$nama.enc" "$BASE_URL/$nama.enc"; then
-        echo -e "${BRED}[x] Gagal mengunduh modul $nama. Upgrade dihentikan!${NC}"
-        rm -rf "$tmp"; return 1
-    fi
-    if ! base64 -d "$tmp/$nama.enc" | openssl enc -d -aes-256-cbc -pbkdf2 -iter 50000 -pass "pass:$input_password" -out "$tmp/$nama.sh" 2>/dev/null; then
-        echo -e "${BRED}[x] Gagal membuka modul $nama. Upgrade dihentikan!${NC}"
-        rm -rf "$tmp"; return 1
-    fi
-    if ! bash -n "$tmp/$nama.sh"; then
-        echo -e "${BRED}[x] Modul $nama rusak. Upgrade dihentikan!${NC}"
-        rm -rf "$tmp"; return 1
-    fi
-    chmod +x "$tmp/$nama.sh"
-    (cd "$tmp" && RIZKI18_UPGRADE=1 ./"$nama.sh")
+    (cd "$STAGING" && RIZKI18_UPGRADE=1 ./"$nama.sh")
     local status=$?
-    rm -rf "$tmp"
     if [ $status -eq 0 ]; then
         echo -e "${BGREEN}[OK] Modul $nama berhasil diperbarui!${NC}"
     else
@@ -278,19 +335,20 @@ run_module() {
 # Modul acme dalam mode upgrade tidak menerbitkan ulang sertifikat,
 # hanya mendaftarkan muat ulang HAProxy sesudah perpanjangan.
 # Setiap modul yang diperbarui harus masuk daftar ini.
-for modul in acme haproxy ws-go xray-core nginx dropbear-custom badvpn \
-        udp-custom menuutama kill-virus domain scriptbackup menussh \
-        menuvmess menuvless menutrojan auto-kill-ssh auto-kill-xray \
-        pondasivps monitor; do
+for modul in "${MODUL[@]}"; do
     run_module "$modul" || gagal_upgrade
 done
 
 echo -e "${TGOLD}>>> Memperbarui alat SlowDNS${NC}"
-if curl -fsSL --connect-timeout 15 --retry 3 -o /usr/bin/slowdns "$SLOWDNS_URL" && bash -n /usr/bin/slowdns; then
-    chmod +x /usr/bin/slowdns
+if curl -fsSL --connect-timeout 15 --retry 3 -o "$STAGING/slowdns.sh" "$SLOWDNS_URL" \
+    && curl -fsSL --connect-timeout 15 --retry 3 -o "$STAGING/SHA256SUMS.slowdns" "$SLOWDNS_SUMS_URL" \
+    && grep " slowdns.sh$" "$STAGING/SHA256SUMS.slowdns" | sed "s| slowdns.sh$| $STAGING/slowdns.sh|" | sha256sum -c - >/dev/null 2>&1 \
+    && bash -n "$STAGING/slowdns.sh"; then
+    install -m 755 "$STAGING/slowdns.sh" /usr/bin/slowdns
     echo -e "${BGREEN}[OK] Alat SlowDNS diperbarui.${NC}"
 else
-    echo -e "${BRED}[x] Gagal memperbarui alat SlowDNS.${NC}"
+    echo -e "${BRED}[x] Gagal mengunduh/memverifikasi alat SlowDNS.${NC}"
+    gagal_upgrade
 fi
 
 # Kembalikan data akun, file program tetap versi baru
@@ -302,10 +360,17 @@ if ! restore_backup_otomatis; then
     exit 1
 fi
 rapikan_backup_upgrade
-trap - INT TERM
+trap - INT TERM HUP
 
-# Penanda versi terpasang, diambil dari repo publik
-curl -fsSL --connect-timeout 15 --retry 3 -o /etc/rizki18-versi "$VERSI_URL" 2>/dev/null
+# Penanda versi terpasang: staging terverifikasi manifest, baru dipasang.
+if [ -s "$STAGING/versi.txt" ] && grep -Eq '^[0-9]+\.[0-9]+$' "$STAGING/versi.txt"; then
+    install -m 644 "$STAGING/versi.txt" /etc/rizki18-versi
+else
+    echo -e "${BRED}[x] Penanda versi tidak terverifikasi. Versi script tidak diubah.${NC}"
+    exit 1
+fi
+trap - EXIT
+rm -rf "$STAGING"
 
 echo ""
 echo -e "${TPINK}==================================================${NC}"
