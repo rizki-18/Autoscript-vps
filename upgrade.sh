@@ -238,6 +238,13 @@ restore_backup_otomatis() {
     fi
     chmod 600 /etc/shadow /etc/gshadow 2>/dev/null
     rm -rf "$staging"
+    # Config hasil restore adalah versi sebelum upgrade: naikkan
+    # ke tahap 4 (API/tag/HTTPUpgrade/XHTTP) sebelum direstart,
+    # akun di dalamnya dipertahankan migrasi.
+    local migrasi_gagal=0
+    if [ -x /usr/local/bin/xray-migrasi.sh ]; then
+        /usr/local/bin/xray-migrasi.sh --tanpa-restart || migrasi_gagal=1
+    fi
     # Layanan membaca ulang data yang dikembalikan
     systemctl daemon-reload 2>/dev/null
     systemctl restart xray 2>/dev/null
@@ -247,6 +254,12 @@ restore_backup_otomatis() {
         systemctl restart slowdns 2>/dev/null
     fi
     RESTORE_SELESAI=1
+    if [ "$migrasi_gagal" = "1" ]; then
+        echo -e "${BRED}[x] Migrasi config tahap 4 gagal; data akun tetap dikembalikan dan layanan direstart dengan config lama.${NC}"
+        echo -e "${TLAV}File backup tetap disimpan di:${NC}"
+        echo -e "${BWHITE}$FILE_BACKUP_UPGRADE${NC}"
+        return 1
+    fi
     echo -e "${BGREEN}[OK] Data akun berhasil dikembalikan.${NC}"
     echo -e "${TLAV}File backup tetap disimpan di:${NC}"
     echo -e "${BWHITE}$FILE_BACKUP_UPGRADE${NC}"

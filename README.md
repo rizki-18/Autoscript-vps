@@ -24,9 +24,9 @@ Skrip ini mendukung penuh berbagai protokol *tunneling* modern yang terintegrasi
   * SSH WebSocket (WS)
   * SlowDNS (DNSTT) — internet nol pulsa nol kuota
 * 🚀 **Xray Core**
-  * **Vmess** : TLS, NTLS (Non-TLS), gRPC
-  * **Vless** : TLS, NTLS (Non-TLS), gRPC
-  * **Trojan** : TLS, NTLS (Non-TLS), gRPC
+  * **Vmess** : TLS, NTLS (Non-TLS), gRPC, HTTPUpgrade, XHTTP (H2)
+  * **Vless** : TLS, NTLS (Non-TLS), gRPC, HTTPUpgrade, XHTTP (H2)
+  * **Trojan** : TLS, NTLS (Non-TLS), gRPC, HTTPUpgrade, XHTTP (H2)
 * 🎮 **Layanan Ekstra**
   * **UDP Custom** (Mendukung panggilan suara & game online)
   * **BadVPN**
