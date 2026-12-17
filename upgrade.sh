@@ -301,7 +301,7 @@ echo ""
 # --- UNDUH + VERIFIKASI SEMUA MODUL DULU ---
 # Kegagalan unduh/verifikasi terjadi sebelum modul pertama jalan,
 # jadi tidak ada versi program campur setengah baru setengah lama.
-MODUL=(acme haproxy ws-go xray-core nginx dropbear-custom badvpn udp-custom \
+MODUL=(haproxy ws-go xray-core nginx dropbear-custom badvpn udp-custom \
        menuutama kill-virus domain scriptbackup menussh menuvmess menuvless \
        menutrojan auto-kill-ssh auto-kill-xray pondasivps menuhysteria monitor)
 echo -e "${TLAV}Mengunduh dan memverifikasi semua modul...${NC}"
@@ -349,10 +349,10 @@ run_module() {
     sleep 3
 }
 
-# Daftar modul yang diperbarui: semua modul, termasuk fondasi dan acme.
-# Modul acme dalam mode upgrade tidak menerbitkan ulang sertifikat,
-# hanya mendaftarkan muat ulang HAProxy sesudah perpanjangan.
-# Setiap modul yang diperbarui harus masuk daftar ini.
+# Daftar modul yang diperbarui: semua modul, termasuk fondasi,
+# kecuali acme agar upgrade tidak menyentuh sertifikat.
+# Modul acme tetap dipasang install.sh untuk install baru.
+# Setiap modul lain yang diperbarui harus masuk daftar ini.
 for modul in "${MODUL[@]}"; do
     run_module "$modul" || gagal_upgrade
 done
