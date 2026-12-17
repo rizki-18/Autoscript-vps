@@ -245,6 +245,11 @@ restore_backup_otomatis() {
     if [ -x /usr/local/bin/xray-migrasi.sh ]; then
         /usr/local/bin/xray-migrasi.sh --tanpa-restart || migrasi_gagal=1
     fi
+    # Rules iptables hasil restore bisa versi lama (redirect UDP
+    # menangkap 443): pasang ulang firewall Hysteria2 + simpan.
+    if [ -x /usr/local/bin/hysteria-ensure.sh ]; then
+        HYSTERIA_ENSURE_NO_RESTART=1 /usr/local/bin/hysteria-ensure.sh >/dev/null 2>&1 || true
+    fi
     # Layanan membaca ulang data yang dikembalikan
     systemctl daemon-reload 2>/dev/null
     systemctl restart xray 2>/dev/null
