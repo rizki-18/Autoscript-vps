@@ -27,7 +27,6 @@ Skrip ini mendukung penuh berbagai protokol *tunneling* modern yang terintegrasi
   * **Vmess** : TLS, NTLS (Non-TLS), gRPC, HTTPUpgrade, XHTTP (H2)
   * **Vless** : TLS, NTLS (Non-TLS), gRPC, HTTPUpgrade, XHTTP (H2)
   * **Trojan** : TLS, NTLS (Non-TLS), gRPC, HTTPUpgrade, XHTTP (H2)
-  * **Hysteria2** : UDP 443 (QUIC/TLS)
 * 🎮 **Layanan Ekstra**
   * **UDP Custom** (Mendukung panggilan suara & game online)
   * **BadVPN**
@@ -56,7 +55,6 @@ Berikut adalah daftar *port* standar yang akan otomatis dikonfigurasi dan siap d
 | **SSH WebSocket / HTTP** | `80` |
 | **SlowDNS** | `53` (UDP) |
 | **UDP Custom** | `1 - 65535` |
-| **Hysteria2** | `443` (UDP) |
 | **BadVPN** | `7300` |
 
 ---

@@ -101,7 +101,7 @@ buat_backup_otomatis() {
         etc/ssh_locked.db etc/ssh_trial.db
         etc/ssh_strikes.db etc/ssh_penalty.db
         etc/vmess_max_login.db etc/vless_max_login.db
-        etc/trojan_max_login.db etc/hysteria_max_login.db
+        etc/trojan_max_login.db
         etc/xray_penalty.db etc/xray_strikes.db etc/xray_penalty
         etc/xray usr/local/etc/xray/config.json
         etc/domain-vps.conf root/.domain_profiles
@@ -240,15 +240,14 @@ restore_backup_otomatis() {
     rm -rf "$staging"
     # Config hasil restore adalah versi sebelum upgrade: naikkan
     # ke tahap 4 (API/tag/HTTPUpgrade/XHTTP) sebelum direstart,
-    # akun di dalamnya dipertahankan migrasi.
+    # akun di dalamnya dipertahankan migrasi. Migrasi yang sama
+    # membuang inbound + sisa Hysteria2 versi lama (db, menu
+    # add-hysteria, timer trial, firewall khusus UDP 443) agar
+    # upgrade dari versi 2.0-2.2 bersih; UDP 443 kembali ikut
+    # redirect UDP Custom seperti sebelum Hysteria2.
     local migrasi_gagal=0
     if [ -x /usr/local/bin/xray-migrasi.sh ]; then
         /usr/local/bin/xray-migrasi.sh --tanpa-restart || migrasi_gagal=1
-    fi
-    # Rules iptables hasil restore bisa versi lama (redirect UDP
-    # menangkap 443): pasang ulang firewall Hysteria2 + simpan.
-    if [ -x /usr/local/bin/hysteria-ensure.sh ]; then
-        HYSTERIA_ENSURE_NO_RESTART=1 /usr/local/bin/hysteria-ensure.sh >/dev/null 2>&1 || true
     fi
     # Layanan membaca ulang data yang dikembalikan
     systemctl daemon-reload 2>/dev/null
@@ -303,7 +302,7 @@ echo ""
 # jadi tidak ada versi program campur setengah baru setengah lama.
 MODUL=(haproxy ws-go xray-core nginx dropbear-custom badvpn udp-custom \
        menuutama kill-virus domain scriptbackup menussh menuvmess menuvless \
-       menutrojan auto-kill-ssh auto-kill-xray pondasivps menuhysteria monitor)
+       menutrojan auto-kill-ssh auto-kill-xray pondasivps monitor)
 echo -e "${TLAV}Mengunduh dan memverifikasi semua modul...${NC}"
 if [ ! -s "$STAGING/SHA256SUMS" ]; then
     if ! curl -fsSL --connect-timeout 15 --retry 3 -o "$STAGING/SHA256SUMS" "$MANIFEST_URL"; then
