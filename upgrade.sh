@@ -269,9 +269,9 @@ restore_backup_otomatis() {
     systemctl restart xray 2>/dev/null
     systemctl reload haproxy 2>/dev/null || systemctl restart haproxy 2>/dev/null
     systemctl restart nginx dropbear udp-custom 2>/dev/null
-    if systemctl is-enabled slowdns >/dev/null 2>&1; then
-        systemctl restart slowdns slowdns-r18 slowdns-r18-demux 2>/dev/null
-    fi
+    for u in slowdns slowdns-r18 slowdns-r18-demux; do
+        [ -f /etc/systemd/system/$u.service ] && systemctl restart $u 2>/dev/null
+    done
     RESTORE_SELESAI=1
     if [ "$migrasi_gagal" = "1" ]; then
         echo -e "${BRED}[x] Migrasi config tahap 4 gagal; data akun tetap dikembalikan dan layanan direstart dengan config lama.${NC}"
