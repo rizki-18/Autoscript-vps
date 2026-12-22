@@ -122,7 +122,7 @@ MIT — lihat file [LICENSE](LICENSE). Nama Rizki18 wajib tetap tercantum.
 
 ---
 
-## 🐌 SlowDNS — FT + R18 Otomatis (Versi Script 2.14)
+## 🐌 SlowDNS — FT + R18 Otomatis (Versi Script 2.15)
 
 Installer SlowDNS otomatis memasang **kedua mesin + demux**, tanpa
 pertanyaan pilihan mesin. Pasang lewat menu SSH **[5] Instalasi
