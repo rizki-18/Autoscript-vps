@@ -39,7 +39,7 @@ Skrip ini mendukung penuh berbagai protokol *tunneling* modern yang terintegrasi
 * Hukuman multi-login otomatis 1 menit untuk SSH dan Xray
 * Domain per protokol — SSH, Xray, dan SlowDNS bisa memakai domain berbeda
 * Menu domain Cloudflare: buat subdomain A/NS, tambah/ganti akun
-* Monitor koneksi langsung (user SSH & Xray online, status SlowDNS R18 di UDP 5301)
+* Monitor koneksi langsung (user SSH & Xray online, status SlowDNS FT + R18 + demux di UDP 5300/5301/5353)
 * Backup/restore data lengkap ke Telegram, terenkripsi dengan password backup
 * Pembasmi malware, pengatur swap, auto-reboot, ganti banner
 
@@ -122,7 +122,7 @@ MIT — lihat file [LICENSE](LICENSE). Nama Rizki18 wajib tetap tercantum.
 
 ---
 
-## 🐌 SlowDNS — FT + R18 Otomatis (Versi Script 2.13)
+## 🐌 SlowDNS — FT + R18 Otomatis (Versi Script 2.14)
 
 Installer SlowDNS otomatis memasang **kedua mesin + demux**, tanpa
 pertanyaan pilihan mesin. Pasang lewat menu SSH **[5] Instalasi
@@ -143,4 +143,4 @@ menampilkan kelimanya juga. Install ulang mempertahankan kedua key;
 domain lama `staging.<domain>` dipindah menjadi `r18.<domain>`.
 
 Backup/restore dan upgrade menjaga conf + key + unit + binary kedua
-mesin dan demux, dan monitor mengecek unit `slowdns-r18` di UDP `5301`.
+mesin dan demux, dan monitor mengecek unit `slowdns` (FT, UDP `5300`), `slowdns-r18` (UDP `5301`), dan `slowdns-r18-demux` (UDP `5353`).
