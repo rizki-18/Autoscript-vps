@@ -119,3 +119,5 @@ Untuk dukungan teknis, pertanyaan, atau pemesanan skrip *custom*, silakan hubung
 MIT — lihat file [LICENSE](LICENSE). Nama Rizki18 wajib tetap tercantum.
 
 **&copy; 2026 Rizki18_Project. All Rights Reserved.**
+
+SlowDNS susunan demux: dnstt umum domain live (5300), R18 staging `staging.<live>` (5301), demux 5353 dengan redirect UDP 53 tunggal. Pasang lewat menu SSH [5].

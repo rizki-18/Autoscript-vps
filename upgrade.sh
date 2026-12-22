@@ -105,8 +105,12 @@ buat_backup_otomatis() {
         etc/xray_penalty.db etc/xray_strikes.db etc/xray_penalty
         etc/xray usr/local/etc/xray/config.json
         etc/domain-vps.conf root/.domain_profiles
-        etc/vps-ssl etc/slowdns etc/dropbear
+        etc/vps-ssl etc/slowdns etc/slowdns-r18 etc/dropbear
         etc/systemd/system/slowdns.service
+        etc/systemd/system/slowdns-r18.service
+        etc/systemd/system/slowdns-r18-demux.service
+        usr/local/bin/slowdns usr/local/bin/slowdns-r18
+        usr/local/bin/r18dns-demux usr/bin/slowdns
         etc/issue.net etc/backup.conf
         etc/haproxy/haproxy.cfg etc/nginx/sites-available/kamuflase
         usr/bin/udp/config.json etc/fail2ban/jail.local
@@ -192,8 +196,19 @@ restore_backup_otomatis() {
         [ -f /etc/slowdns/server.key ] && chmod 600 /etc/slowdns/server.key
         id slowdns >/dev/null 2>&1 && chown slowdns:slowdns /etc/slowdns/server.key 2>/dev/null
     fi
-    [ -f "$staging/etc/systemd/system/slowdns.service" ] && \
-        cp -a "$staging/etc/systemd/system/slowdns.service" /etc/systemd/system/slowdns.service
+    if [ -d "$staging/etc/slowdns-r18" ]; then
+        mkdir -p /etc/slowdns-r18
+        cp -a "$staging/etc/slowdns-r18/." /etc/slowdns-r18/ 2>/dev/null
+        [ -f /etc/slowdns-r18/server.key ] && chmod 600 /etc/slowdns-r18/server.key
+    fi
+    for u in slowdns.service slowdns-r18.service slowdns-r18-demux.service; do
+        [ -f "$staging/etc/systemd/system/$u" ] && \
+            cp -a "$staging/etc/systemd/system/$u" "/etc/systemd/system/$u"
+    done
+    for b in slowdns slowdns-r18 r18dns-demux; do
+        [ -f "$staging/usr/local/bin/$b" ] && install -m 755 "$staging/usr/local/bin/$b" "/usr/local/bin/$b"
+    done
+    [ -f "$staging/usr/bin/slowdns" ] && install -m 755 "$staging/usr/bin/slowdns" /usr/bin/slowdns
     [ -f "$staging/etc/issue.net" ] && cp -a "$staging/etc/issue.net" /etc/issue.net
     [ -f "$staging/etc/backup.conf" ] && cp -a "$staging/etc/backup.conf" /etc/backup.conf && chmod 600 /etc/backup.conf
     if [ -d "$staging/etc/dropbear" ]; then
@@ -255,7 +270,7 @@ restore_backup_otomatis() {
     systemctl reload haproxy 2>/dev/null || systemctl restart haproxy 2>/dev/null
     systemctl restart nginx dropbear udp-custom 2>/dev/null
     if systemctl is-enabled slowdns >/dev/null 2>&1; then
-        systemctl restart slowdns 2>/dev/null
+        systemctl restart slowdns slowdns-r18 slowdns-r18-demux 2>/dev/null
     fi
     RESTORE_SELESAI=1
     if [ "$migrasi_gagal" = "1" ]; then
