@@ -22,7 +22,7 @@ Skrip ini mendukung penuh berbagai protokol *tunneling* modern yang terintegrasi
 * 🛡️ **SSH & VPN**
   * SSH SSL / Stunnel
   * SSH WebSocket (WS)
-  * SlowDNS R18 — satu Host-NS, pasangan aplikasi R18VPN (internet nol pulsa nol kuota)
+  * SlowDNS FT + R18 — dua Ns otomatis, FT untuk aplikasi DNSTT umum dan R18 pasangan aplikasi R18VPN (internet nol pulsa nol kuota)
 * 🚀 **Xray Core**
   * **Vmess** : TLS, NTLS (Non-TLS), gRPC, HTTPUpgrade, XHTTP (H2)
   * **Vless** : TLS, NTLS (Non-TLS), gRPC, HTTPUpgrade, XHTTP (H2)
@@ -122,24 +122,25 @@ MIT — lihat file [LICENSE](LICENSE). Nama Rizki18 wajib tetap tercantum.
 
 ---
 
-## 🐌 SlowDNS — Satu Host-NS (Versi Script 2.12)
+## 🐌 SlowDNS — FT + R18 Otomatis (Versi Script 2.13)
 
-Susunan bawaan sekarang **R18 saja**: satu Host-NS untuk pasangan aplikasi
-R18VPN, tanpa domain staging dan tanpa demux. Pasang lewat menu SSH **[5]
-Instalasi SlowDNS**; installer SlowDNS (repo `rizki-18/slowdns`, diverifikasi
-SHA256 sebelum dijalankan) meminta pilihan mesin dan domain NS diketik manual:
+Installer SlowDNS otomatis memasang **kedua mesin + demux**, tanpa
+pertanyaan pilihan mesin. Pasang lewat menu SSH **[5] Instalasi
+SlowDNS**; installer (repo `rizki-18/slowdns`, diverifikasi SHA256
+sebelum dijalankan) hanya menanyakan satu domain NS:
 
-1. **R18 saja (bawaan)** — unit `slowdns-r18`, listener UDP `5301`,
-   redirect UDP `53` → `5301`. Key di `/etc/slowdns-r18/server.key`.
-2. **DNSTT umum saja** — unit `slowdns`, UDP `5300`, terbuka untuk semua
-   aplikasi DNSTT. Pubkey di `/etc/slowdns/server.pub`.
-3. **Keduanya + demux** — DNSTT `5300` + R18 `5301` + demux `5353`
-   (hanya bila memang butuh dua mesin sekaligus).
+- **Ns FT** = `<domain>` — DNSTT umum, unit `slowdns`, UDP `5300`,
+  terbuka untuk semua aplikasi DNSTT. Key FT adalah pubkey di
+  `/etc/slowdns/server.pub`.
+- **Ns R18** = `r18.<domain>` — unit `slowdns-r18`, UDP `5301`,
+  pasangan aplikasi R18VPN. Key R18 di `/etc/slowdns-r18/server.key`.
+- **demux** UDP `5353` memilah akhiran Ns R18 ke mesin R18,
+  selebihnya ke FT. Redirect UDP `53` → `5353`, Port klien **53**.
 
-Output pembuatan akun SSH menampilkan **satu** Host-NS beserta
-`Port SLOWDNS: 53` dan nilai **Key SlowDNS** langsung (untuk R18; pubkey
-untuk DNSTT umum) — tinggal salin ke aplikasi, tidak ada Host-NS kedua.
+Sesudah instalasi berhasil installer menampilkan keterangan
+Ns FT, Ns R18, Key FT, Key R18, dan Port. Output pembuatan akun SSH
+menampilkan kelimanya juga. Install ulang mempertahankan kedua key;
+domain lama `staging.<domain>` dipindah menjadi `r18.<domain>`.
 
-Backup/restore dan upgrade menjaga conf + key + unit + binary SlowDNS R18
-(`/etc/slowdns-r18`, `slowdns-r18.service`, `/usr/local/bin/slowdns-r18`),
-dan monitor mengecek unit `slowdns-r18` di UDP `5301`.
+Backup/restore dan upgrade menjaga conf + key + unit + binary kedua
+mesin dan demux, dan monitor mengecek unit `slowdns-r18` di UDP `5301`.
