@@ -96,6 +96,7 @@ apt-get update -y && apt-get install curl -y && bash <(curl -fsSL https://raw.gi
 
 ## 📝 Catatan
 
+* Login SSH menampilkan info akun (username, masa aktif, sisa waktu, batas login) di log aplikasi sesudah password benar; banner bawaan tetap tampil.
 * Modul di repo ini terenkripsi untuk mencegah comot-edit. Installer membukanya saat memasang.
 * Installer berhenti bila script sudah terpasang, agar akun dan sertifikat lama tidak rusak. Untuk memperbarui gunakan menu [16] Upgrade Script.
 * Semua modul dan unduhan binary diverifikasi SHA256 di staging sebelum dijalankan atau menimpa file lama.
@@ -122,7 +123,7 @@ MIT — lihat file [LICENSE](LICENSE). Nama Rizki18 wajib tetap tercantum.
 
 ---
 
-## 🐌 SlowDNS — FT + R18 Otomatis (Versi Script 2.15)
+## 🐌 SlowDNS — FT + R18 Otomatis (Versi Script 2.16)
 
 Installer SlowDNS otomatis memasang **kedua mesin + demux**, tanpa
 pertanyaan pilihan mesin. Pasang lewat menu SSH **[5] Instalasi
