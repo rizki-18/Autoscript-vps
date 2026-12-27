@@ -392,6 +392,29 @@ if ! restore_backup_otomatis; then
     exit 1
 fi
 rapikan_backup_upgrade
+
+# Server SlowDNS pasangan terbaru: langkah "Memperbarui alat
+# SlowDNS" di atas hanya mengganti installer /usr/bin/slowdns,
+# sedangkan binary server lama ikut direstore dari backup.
+# Bila SlowDNS sudah terpasang (domain NS ada), jalankan
+# installer-nya sekarang agar binary FT + R18 + demux ikut naik
+# versi; domain dan kedua key lama dipertahankan slowdns.sh.
+# Tanpa domain berarti SlowDNS belum dipasang: lewati, pemasangan
+# tetap manual lewat menu SSH [5] sesudah NS didelegasikan.
+if [ -s /etc/slowdns/domain ] || [ -s /etc/slowdns-r18/domain ]; then
+    echo ""
+    echo -e "${TGOLD}>>> Memasang server SlowDNS versi terbaru${NC}"
+    # Restore ulang harus sungguhan (bukan no-op) bila langkah ini
+    # gagal/terputus, agar binary/unit SlowDNS lama kembali jalan.
+    RESTORE_SELESAI=0
+    if /usr/bin/slowdns </dev/null; then
+        RESTORE_SELESAI=1
+        echo -e "${BGREEN}[OK] Server SlowDNS diperbarui.${NC}"
+    else
+        echo -e "${BRED}[x] Gagal memasang server SlowDNS versi terbaru.${NC}"
+        gagal_upgrade
+    fi
+fi
 trap - INT TERM HUP
 
 # Penanda versi terpasang: staging terverifikasi manifest, baru dipasang.
