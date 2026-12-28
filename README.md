@@ -5,6 +5,8 @@
 
 Info & aturan akun: https://r18vpn.eu.cc
 
+Versi script saat ini: lihat file [`versi.txt`](versi.txt) di repo ini.
+
 ---
 
 ## 📌 Tentang Skrip Ini
@@ -20,7 +22,8 @@ Menu utamanya memakai warna gradasi **Lembayung** (pink → ungu → biru) di se
 Skrip ini mendukung penuh berbagai protokol *tunneling* modern yang terintegrasi secara mulus dalam sistem **Xray Core** dan **SSH**:
 
 * 🛡️ **SSH & VPN**
-  * SSH SSL / Stunnel
+  * SSH lewat TLS/SSL di port 443 (diteruskan HAProxy ke Dropbear;
+    bukan layanan Stunnel terpisah — tidak ada modul Stunnel di script ini)
   * SSH WebSocket (WS)
   * SlowDNS FT + R18 — dua Ns otomatis, FT untuk aplikasi DNSTT umum dan R18 pasangan aplikasi R18VPN (internet nol pulsa nol kuota)
 * 🚀 **Xray Core**
@@ -51,7 +54,7 @@ Berikut adalah daftar *port* standar yang akan otomatis dikonfigurasi dan siap d
 
 | Protokol / Layanan | Port Terbuka |
 | :--- | :--- |
-| **Xray TLS / HTTPS / SSL** | `443` |
+| **Xray TLS / HTTPS / SSL + SSH lewat TLS/SSL** | `443` |
 | **SSH WebSocket / HTTP** | `80` |
 | **SlowDNS** | `53` (UDP) |
 | **UDP Custom** | `1 - 65535` |
@@ -67,6 +70,11 @@ Skrip ini dikembangkan agar tahan banting dan kompatibel dengan OS Linux berikut
 * ✅ **Debian** : Versi **10**, 11, 12 (atau lebih baru)
 
 *(Arsitektur yang didukung: AMD64 / x86_64)*
+
+Catatan: daftar di atas adalah OS yang didukung/diuji. Installer hanya
+memeriksa akses root dan penanda instalasi lama, bukan versi distro —
+memasang di OS/arsitektur di luar daftar tidak dijamin dan bisa gagal
+di tengah jalan.
 
 ---
 
@@ -97,7 +105,7 @@ apt-get update -y && apt-get install curl -y && bash <(curl -fsSL https://raw.gi
 ## 📝 Catatan
 
 * Login SSH menampilkan info akun (username, masa aktif, sisa waktu, batas login) di log aplikasi sesudah password benar; banner bawaan tetap tampil.
-* Modul di repo ini terenkripsi untuk mencegah comot-edit. Installer membukanya saat memasang.
+* Modul di repo ini terenkripsi untuk mencegah comot-edit. Installer membukanya saat memasang dengan password instalasi dari admin; password itu tidak ada di repo ini dan tidak ikut diberikan oleh lisensi di bawah.
 * Installer berhenti bila script sudah terpasang, agar akun dan sertifikat lama tidak rusak. Untuk memperbarui gunakan menu [16] Upgrade Script.
 * Semua modul dan unduhan binary diverifikasi SHA256 di staging sebelum dijalankan atau menimpa file lama.
 * Backup Telegram terenkripsi; simpan password backup baik-baik karena file tidak bisa dibuka tanpa password itu.
@@ -117,13 +125,22 @@ Untuk dukungan teknis, pertanyaan, atau pemesanan skrip *custom*, silakan hubung
 
 ## 📄 Lisensi
 
-MIT — lihat file [LICENSE](LICENSE). Nama Rizki18 wajib tetap tercantum.
+File-file di repo ini dilisensikan MIT — lihat file [LICENSE](LICENSE).
+Sesuai syarat MIT, pemberitahuan copyright dan teks izin MIT wajib tetap
+disertakan pada salinan atau bagian substansial script ini.
 
-**&copy; 2026 Rizki18_Project. All Rights Reserved.**
+Perlu dibedakan: lisensi MIT itu berlaku atas file sebagaimana
+didistribusikan di repo ini (installer, dokumentasi, dan modul dalam
+bentuk terenkripsinya). Lisensi tersebut **tidak** menyertakan password
+instalasi/dekripsi modul dan tidak mewajibkan admin memberikannya —
+password diperoleh lewat admin sesuai bagian Persyaratan/Kontak, dan
+enkripsi modul adalah penghalang comot-edit, bukan bagian dari lisensi.
+
+**&copy; 2026 Rizki18_Project.**
 
 ---
 
-## 🐌 SlowDNS — FT + R18 Otomatis (Versi Script 2.16)
+## 🐌 SlowDNS — FT + R18 Otomatis (sejak versi script 2.16)
 
 Installer SlowDNS otomatis memasang **kedua mesin + demux**, tanpa
 pertanyaan pilihan mesin. Pasang lewat menu SSH **[5] Instalasi
