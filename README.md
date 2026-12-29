@@ -5,7 +5,7 @@
 
 Info & aturan akun: https://r18vpn.eu.cc
 
-Versi script saat ini: lihat file [`versi.txt`](versi.txt) di repo ini.
+Versi script saat ini: **2.38** (lihat file [`versi.txt`](versi.txt) di repo ini), berpasangan dengan **SlowDNS v4.7.1**.
 
 ---
 
@@ -25,7 +25,7 @@ Skrip ini mendukung penuh berbagai protokol *tunneling* modern yang terintegrasi
   * SSH lewat TLS/SSL di port 443 (diteruskan HAProxy ke Dropbear;
     bukan layanan Stunnel terpisah — tidak ada modul Stunnel di script ini)
   * SSH WebSocket (WS)
-  * SlowDNS FT + R18 — dua Ns otomatis, FT untuk aplikasi DNSTT umum dan R18 pasangan aplikasi R18VPN (internet nol pulsa nol kuota)
+  * SlowDNS satu binary jalur SSH — satu NS, satu key 64 hex, port UDP 53, query SVCB/HTTPS/DNSKEY/TXT, untuk R18VPN dan aplikasi DNSTT umum (internet nol pulsa nol kuota)
 * 🚀 **Xray Core**
   * **Vmess** : TLS, NTLS (Non-TLS), gRPC, HTTPUpgrade, XHTTP (H2)
   * **Vless** : TLS, NTLS (Non-TLS), gRPC, HTTPUpgrade, XHTTP (H2)
@@ -42,7 +42,7 @@ Skrip ini mendukung penuh berbagai protokol *tunneling* modern yang terintegrasi
 * Hukuman multi-login otomatis 1 menit untuk SSH dan Xray
 * Domain per protokol — SSH, Xray, dan SlowDNS bisa memakai domain berbeda
 * Menu domain Cloudflare: buat subdomain A/NS, tambah/ganti akun
-* Monitor koneksi langsung (user SSH & Xray online, status SlowDNS FT + R18 + demux di UDP 5300/5301/5353)
+* Monitor koneksi langsung (user SSH & Xray online, status SlowDNS satu unit `slowdns` dan listener UDP 53)
 * Backup/restore data lengkap ke Telegram, terenkripsi dengan password backup
 * Pembasmi malware, pengatur swap, auto-reboot, ganti banner
 
@@ -140,25 +140,83 @@ enkripsi modul adalah penghalang comot-edit, bukan bagian dari lisensi.
 
 ---
 
-## 🐌 SlowDNS — FT + R18 Otomatis (sejak versi script 2.16)
+## 🐌 SlowDNS — Satu Binary Jalur SSH (autoscript 2.38 + SlowDNS v4.7.1)
 
-Installer SlowDNS otomatis memasang **kedua mesin + demux**, tanpa
-pertanyaan pilihan mesin. Pasang lewat menu SSH **[5] Instalasi
-SlowDNS**; installer (repo `rizki-18/slowdns`, diverifikasi SHA256
-sebelum dijalankan) hanya menanyakan satu domain NS:
+Sejak autoscript **2.38**, SlowDNS memakai **satu binary dan satu
+layanan** (`slowdns.service`, jalan sebagai user khusus `slowdns`)
+yang dengar langsung di **UDP 53**. Susunan lama tiga proses
+(FT + R18 + demux) sudah tidak dipakai. Di menu autoscript,
+SlowDNS hanya ditampilkan sebagai **jalur SSH**:
 
-- **Ns FT** = `<domain>` — DNSTT umum, unit `slowdns`, UDP `5300`,
-  terbuka untuk semua aplikasi DNSTT. Key FT adalah pubkey di
-  `/etc/slowdns/server.pub`.
-- **Ns R18** = `r18.<domain>` — unit `slowdns-r18`, UDP `5301`,
-  pasangan aplikasi R18VPN. Key R18 di `/etc/slowdns-r18/server.key`.
-- **demux** UDP `5353` memilah akhiran Ns R18 ke mesin R18,
-  selebihnya ke FT. Redirect UDP `53` → `5353`, Port klien **53**.
+- **Satu NS** — domain NS yang diisi saat instalasi, tersimpan di
+  `/etc/slowdns/domain`. Record NS domain itu harus terdelegasi ke
+  host VPS ini.
+- **Satu key 64 hex** — isi `/etc/slowdns/pubkey`, inilah key yang
+  diberikan ke pelanggan. Pasangannya, `/etc/slowdns/privkey`,
+  adalah kunci rahasia server: jangan pernah disebar.
+- **Port 53 (UDP)** — tidak ada lagi redirect ke port perantara.
+- **Query SVCB/HTTPS/DNSKEY/TXT** — SVCB dan HTTPS penting di
+  jaringan seluler yang menyaring query TXT bernama panjang.
 
-Sesudah instalasi berhasil installer menampilkan keterangan
-Ns FT, Ns R18, Key FT, Key R18, dan Port. Output pembuatan akun SSH
-menampilkan kelimanya juga. Install ulang mempertahankan kedua key;
-domain lama `staging.<domain>` dipindah menjadi `r18.<domain>`.
+Pasang lewat menu SSH **[5] Instalasi SlowDNS** (pilihan
+Pasang/Perbarui, Status, dan Hapus). Installer diambil dari repo
+`rizki-18/slowdns` (v4.7.1) dan diverifikasi SHA256 sebelum
+dijalankan; installer hanya menanyakan satu domain NS SSH.
+Output pembuatan akun SSH menampilkan Ns SlowDNS, Key SlowDNS,
+Port 53, dan Query SVCB/HTTPS/DNSKEY/TXT. Monitor mengecek unit
+`slowdns` dan listener UDP 53.
 
-Backup/restore dan upgrade menjaga conf + key + unit + binary kedua
-mesin dan demux, dan monitor mengecek unit `slowdns` (FT, UDP `5300`), `slowdns-r18` (UDP `5301`), dan `slowdns-r18-demux` (UDP `5353`).
+Key lama 48 hex (mesin R18 lama) tidak didukung lagi, dan config
+pelanggan lama harus diganti memakai NS + key 64 hex yang baru.
+
+### Upgrade dari SlowDNS lama: bersih total dulu, baru pasang dari nol
+
+Pemakai susunan lama (FT + R18 + demux, atau nama sementara v4.7)
+**wajib membersihkan SlowDNS lama sampai bersih total dulu**,
+baru upgrade autoscript ke 2.38 dan memasang SlowDNS dari nol
+lewat menu SSH [5]. Jangan menimpa susunan lama begitu saja,
+supaya tidak ada unit, binary, config, atau redirect UDP sisa
+yang tertinggal.
+
+Perhatian: penghapusan total di bawah ini menghapus key lama
+secara permanen. Sesudah pasang dari nol, key yang terbentuk
+adalah key baru, jadi config pelanggan harus diperbarui memakai
+NS + key baru itu.
+
+Ringkasan perintah penghapusan total yang aman (jalankan sebagai
+root; layanan dihentikan lewat systemd, tanpa `pkill`):
+
+```bash
+systemctl disable --now slowdns slowdns-r18 slowdns-r18-demux slowdns-gabungan 2>/dev/null || true
+rm -f /etc/systemd/system/slowdns.service \
+      /etc/systemd/system/slowdns-r18.service \
+      /etc/systemd/system/slowdns-r18-demux.service \
+      /etc/systemd/system/slowdns-gabungan.service
+rm -rf /etc/systemd/system/slowdns.service.d \
+       /etc/systemd/system/slowdns-r18.service.d \
+       /etc/systemd/system/slowdns-r18-demux.service.d \
+       /etc/systemd/system/slowdns-gabungan.service.d
+rm -f /usr/local/bin/slowdns /usr/local/bin/slowdns-r18 \
+      /usr/local/bin/r18dns-demux /usr/local/bin/slowdns-gabungan \
+      /usr/bin/slowdns
+rm -rf /etc/slowdns /etc/slowdns-r18 /etc/slowdns-gabungan
+for p in 5300 5301 5353; do
+  while iptables -t nat -C PREROUTING -p udp --dport 53 \
+        -j REDIRECT --to-ports "$p" 2>/dev/null; do
+    iptables -t nat -D PREROUTING -p udp --dport 53 \
+      -j REDIRECT --to-ports "$p"
+  done
+done
+systemctl daemon-reload
+systemctl reset-failed slowdns slowdns-r18 slowdns-r18-demux \
+  slowdns-gabungan 2>/dev/null || true
+```
+
+Sesudah bersih total:
+
+1. Upgrade autoscript ke 2.38 lewat menu [16] Upgrade Script
+   (bila belum).
+2. Buka menu SSH [5] Instalasi SlowDNS → Pasang/Perbarui, isi
+   satu domain NS SSH.
+3. Salin keterangan akhir instalasi (NS, Key 64 hex, Port 53,
+   Query) dan bagikan config baru itu ke pelanggan.
