@@ -25,6 +25,23 @@ if [ "$(id -u)" -ne 0 ]; then
     exit 1
 fi
 
+# Kunci anti-jalan-bersamaan: install/upgrade tidak boleh jalan dua
+# sekaligus (saling menimpa file yang sama). Kunci lepas sendiri
+# saat proses selesai.
+exec 8>/run/lock/rizki18-install.lock
+if ! flock -n 8; then
+    echo -e "${BRED}[x] Proses install/upgrade lain sedang berjalan. Tunggu sampai selesai, lalu coba lagi.${NC}"
+    exit 1
+fi
+# Cek ruang disk sebelum mulai: berhenti di awal lebih baik daripada
+# gagal di tengah dan meninggalkan VPS setengah jadi.
+MIN_DISK_KB="${RIZKI18_MIN_DISK_KB:-1048576}"
+SISA_DISK_KB=$(df -Pk / | awk 'NR==2 {print $4}')
+if [ -n "$SISA_DISK_KB" ] && [ "$SISA_DISK_KB" -lt "$MIN_DISK_KB" ]; then
+    echo -e "${BRED}[x] Ruang disk tidak cukup untuk upgrade: sisa $((SISA_DISK_KB/1024)) MB, butuh minimal $((MIN_DISK_KB/1024)) MB. Bebaskan disk dulu.${NC}"
+    exit 1
+fi
+
 clear
 echo -e "${TPINK}==================================================${NC}"
 echo -e "${BWHITE}         UPGRADE SCRIPT - RIZKI18 PROJECT         ${NC}"
