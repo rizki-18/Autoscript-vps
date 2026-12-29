@@ -122,12 +122,9 @@ buat_backup_otomatis() {
         etc/xray_penalty.db etc/xray_strikes.db etc/xray_penalty
         etc/xray usr/local/etc/xray/config.json
         etc/domain-vps.conf root/.domain_profiles
-        etc/vps-ssl etc/slowdns etc/slowdns-r18 etc/dropbear
+        etc/vps-ssl etc/slowdns etc/dropbear
         etc/systemd/system/slowdns.service
-        etc/systemd/system/slowdns-r18.service
-        etc/systemd/system/slowdns-r18-demux.service
-        usr/local/bin/slowdns usr/local/bin/slowdns-r18
-        usr/local/bin/r18dns-demux usr/bin/slowdns
+        usr/local/bin/slowdns usr/bin/slowdns
         etc/issue.net etc/backup.conf
         etc/haproxy/haproxy.cfg etc/nginx/sites-available/kamuflase
         usr/bin/udp/config.json etc/fail2ban/jail.local
@@ -210,21 +207,17 @@ restore_backup_otomatis() {
     if [ -d "$staging/etc/slowdns" ]; then
         mkdir -p /etc/slowdns
         cp -a "$staging/etc/slowdns/." /etc/slowdns/ 2>/dev/null
-        [ -f /etc/slowdns/server.key ] && chmod 600 /etc/slowdns/server.key
-        id slowdns >/dev/null 2>&1 && chown slowdns:slowdns /etc/slowdns/server.key 2>/dev/null
+        [ -f /etc/slowdns/privkey ] && chmod 600 /etc/slowdns/privkey
+        id slowdns >/dev/null 2>&1 && chown slowdns:slowdns /etc/slowdns/privkey 2>/dev/null
     fi
-    if [ -d "$staging/etc/slowdns-r18" ]; then
-        mkdir -p /etc/slowdns-r18
-        cp -a "$staging/etc/slowdns-r18/." /etc/slowdns-r18/ 2>/dev/null
-        [ -f /etc/slowdns-r18/server.key ] && chmod 600 /etc/slowdns-r18/server.key
+    # Domain cadangan dari susunan lama, hanya bila domain baru kosong.
+    if [ ! -s /etc/slowdns/domain ] && [ -s "$staging/etc/slowdns-r18/domain" ]; then
+        mkdir -p /etc/slowdns
+        cp -a "$staging/etc/slowdns-r18/domain" /etc/slowdns/domain
     fi
-    for u in slowdns.service slowdns-r18.service slowdns-r18-demux.service; do
-        [ -f "$staging/etc/systemd/system/$u" ] && \
-            cp -a "$staging/etc/systemd/system/$u" "/etc/systemd/system/$u"
-    done
-    for b in slowdns slowdns-r18 r18dns-demux; do
-        [ -f "$staging/usr/local/bin/$b" ] && install -m 755 "$staging/usr/local/bin/$b" "/usr/local/bin/$b"
-    done
+    [ -f "$staging/etc/systemd/system/slowdns.service" ] && \
+        cp -a "$staging/etc/systemd/system/slowdns.service" "/etc/systemd/system/slowdns.service"
+    [ -f "$staging/usr/local/bin/slowdns" ] && install -m 755 "$staging/usr/local/bin/slowdns" "/usr/local/bin/slowdns"
     [ -f "$staging/usr/bin/slowdns" ] && install -m 755 "$staging/usr/bin/slowdns" /usr/bin/slowdns
     [ -f "$staging/etc/issue.net" ] && cp -a "$staging/etc/issue.net" /etc/issue.net
     [ -f "$staging/etc/backup.conf" ] && cp -a "$staging/etc/backup.conf" /etc/backup.conf && chmod 600 /etc/backup.conf
@@ -286,9 +279,7 @@ restore_backup_otomatis() {
     systemctl restart xray 2>/dev/null
     systemctl reload haproxy 2>/dev/null || systemctl restart haproxy 2>/dev/null
     systemctl restart nginx dropbear udp-custom 2>/dev/null
-    for u in slowdns slowdns-r18 slowdns-r18-demux; do
-        [ -f /etc/systemd/system/$u.service ] && systemctl restart $u 2>/dev/null
-    done
+    [ -f /etc/systemd/system/slowdns.service ] && systemctl restart slowdns 2>/dev/null
     RESTORE_SELESAI=1
     if [ "$migrasi_gagal" = "1" ]; then
         echo -e "${BRED}[x] Migrasi config tahap 4 gagal; data akun tetap dikembalikan dan layanan direstart dengan config lama.${NC}"
@@ -414,17 +405,17 @@ rapikan_backup_upgrade
 # SlowDNS" di atas hanya mengganti installer /usr/bin/slowdns,
 # sedangkan binary server lama ikut direstore dari backup.
 # Bila SlowDNS sudah terpasang (domain NS ada), jalankan
-# installer-nya sekarang agar binary FT + R18 + demux ikut naik
-# versi; domain dan kedua key lama dipertahankan slowdns.sh.
+# installer-nya sekarang agar server SlowDNS satu binary ikut
+# naik versi; domain dan key dipertahankan slowdns.sh.
 # Tanpa domain berarti SlowDNS belum dipasang: lewati, pemasangan
 # tetap manual lewat menu SSH [5] sesudah NS didelegasikan.
-if [ -s /etc/slowdns/domain ] || [ -s /etc/slowdns-r18/domain ]; then
+if [ -s /etc/slowdns/domain ]; then
     echo ""
     echo -e "${TGOLD}>>> Memasang server SlowDNS versi terbaru${NC}"
     # Restore ulang harus sungguhan (bukan no-op) bila langkah ini
     # gagal/terputus, agar binary/unit SlowDNS lama kembali jalan.
     RESTORE_SELESAI=0
-    if /usr/bin/slowdns </dev/null; then
+    if /usr/bin/slowdns install </dev/null; then
         RESTORE_SELESAI=1
         echo -e "${BGREEN}[OK] Server SlowDNS diperbarui.${NC}"
     else
