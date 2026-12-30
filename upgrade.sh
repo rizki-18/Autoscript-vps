@@ -438,8 +438,13 @@ buat_backup_otomatis() {
         return 1
     fi
     chmod 600 "$FILE_BACKUP_UPGRADE.tmp" 2>/dev/null
-    # Verifikasi arsip bisa dibaca dan berisi data akun
-    if [ ! -s "$FILE_BACKUP_UPGRADE.tmp" ] || ! tar -tzf "$FILE_BACKUP_UPGRADE.tmp" 2>/dev/null | grep -qx "etc/passwd"; then
+    # Verifikasi arsip bisa dibaca dan berisi data akun.
+    # Daftar isi ditangkap dulu, JANGAN tar | grep -qx: grep berhenti
+    # di baris pertama, tar kena SIGPIPE, dan pipefail membuat
+    # verifikasi gagal palsu saat arsip besar (terbukti di VPS test).
+    local daftar_isi=""
+    daftar_isi=$(tar -tzf "$FILE_BACKUP_UPGRADE.tmp" 2>/dev/null) || daftar_isi=""
+    if [ ! -s "$FILE_BACKUP_UPGRADE.tmp" ] || ! printf '%s\n' "$daftar_isi" | grep -qx "etc/passwd"; then
         echo -e "${BRED}[x] Backup otomatis tidak terverifikasi.${NC}"
         rm -f "$FILE_BACKUP_UPGRADE.tmp"
         FILE_BACKUP_UPGRADE=""
