@@ -3,7 +3,25 @@
 #  UPGRADE SCRIPT - RIZKI18 PROJECT (Edisi Publik)
 #  >>> CIANJUR PRIDE <<<
 #  Info & aturan akun: https://r18vpn.eu.cc
+#
+#  Perbaikan keandalan upgrade (tanpa rollback penuh):
+#  - Preflight sebelum mengubah apa pun (root, versi terbaca,
+#    disk untuk backup+modul, config saat ini valid, kunci apt,
+#    GitHub terjangkau; service yang sudah mati diperingatkan).
+#  - Checkpoint per modul di
+#    /etc/rizki18/upgrade-state.d/<modul>.done berisi versi
+#    asal->tujuan; upgrade yang gagal di tengah bisa
+#    dilanjutkan (resume) tanpa mengulang modul selesai.
+#    Checkpoint versi tujuan lain tidak di-resume.
+#  - Fail-fast + log /var/log/rizki18-upgrade-<versi>.log;
+#    kegagalan apt/modul berhenti dengan pesan jelas.
+#  - Verifikasi akhir (service aktif, config valid, jumlah
+#    akun sama seperti sebelum upgrade) sebelum penanda versi
+#    ditulis paling akhir. Banner sukses hanya sesudah itu.
+#  Backup otomatis + restore data, sertifikat tidak disentuh,
+#  migrasi config Xray, dan SlowDNS dipertahankan seperti semula.
 # ============================================================
+set -o pipefail
 
 BASE_URL="https://raw.githubusercontent.com/rizki-18/Autoscript-vps/main/modul"
 VERSI_URL="https://raw.githubusercontent.com/rizki-18/Autoscript-vps/main/versi.txt"
@@ -20,89 +38,360 @@ BGREEN="\033[1;32m"
 BRED="\033[1;31m"
 NC="\033[0m"
 
-if [ "$(id -u)" -ne 0 ]; then
-    echo -e "${BRED}[x] Jalankan sebagai root.${NC}"
-    exit 1
-fi
-
-# Kunci anti-jalan-bersamaan: install/upgrade tidak boleh jalan dua
-# sekaligus (saling menimpa file yang sama). Kunci lepas sendiri
-# saat proses selesai.
-exec 8>/run/lock/rizki18-install.lock
-if ! flock -n 8; then
-    echo -e "${BRED}[x] Proses install/upgrade lain sedang berjalan. Tunggu sampai selesai, lalu coba lagi.${NC}"
-    exit 1
-fi
-# Cek ruang disk sebelum mulai: berhenti di awal lebih baik daripada
-# gagal di tengah dan meninggalkan VPS setengah jadi.
+# --- Path & opsi (env override hanya untuk pengujian; default
+# --- produksi tidak berubah). Hanya root yang menjalankan
+# --- upgrade, jadi override ini tidak menambah permukaan serangan.
+STATE_DIR="${RIZKI18_UPGRADE_STATE_DIR:-/etc/rizki18/upgrade-state.d}"
+LOG_DIR="${RIZKI18_LOG_DIR:-/var/log}"
+LOG_FILE="${RIZKI18_LOG_FILE:-$LOG_DIR/rizki18-upgrade.log}"
+VERSION_FILE="${RIZKI18_VERSION_FILE:-/etc/rizki18-versi}"
+LOCK_FILE="${RIZKI18_LOCK_FILE:-/run/lock/rizki18-install.lock}"
+ROOT_PREFIX="${RIZKI18_ROOT_PREFIX:-}"
+SIMULASI="${RIZKI18_SIMULASI:-0}"
 MIN_DISK_KB="${RIZKI18_MIN_DISK_KB:-1048576}"
-SISA_DISK_KB=$(df -Pk / | awk 'NR==2 {print $4}')
-if [ -n "$SISA_DISK_KB" ] && [ "$SISA_DISK_KB" -lt "$MIN_DISK_KB" ]; then
-    echo -e "${BRED}[x] Ruang disk tidak cukup untuk upgrade: sisa $((SISA_DISK_KB/1024)) MB, butuh minimal $((MIN_DISK_KB/1024)) MB. Bebaskan disk dulu.${NC}"
-    exit 1
-fi
 
-clear
-echo -e "${TPINK}==================================================${NC}"
-echo -e "${BWHITE}         UPGRADE SCRIPT - RIZKI18 PROJECT         ${NC}"
-echo -e "${TGOLD}             >>> CIANJUR PRIDE <<<                ${NC}"
-echo -e "${TBLUE}==================================================${NC}"
-echo ""
-echo -e "${TGOLD}PERINGATAN:${NC} ${TLAV}Upgrade akan memperbarui script.${NC}"
-echo -e "${TLAV}Akun SSH dan Xray berisiko terhapus.${NC}"
-echo -e "${TLAV}Backup akun dulu lewat menu [12] Backup/Restore${NC}"
-echo -e "${TLAV}sebelum melanjutkan.${NC}"
-echo -e "${TLAV}Upgrade juga membuat backup otomatis sebelum mulai${NC}"
-echo -e "${TLAV}dan mengembalikan data akun sesudah selesai.${NC}"
-echo ""
-versi_terpasang=$(cat /etc/rizki18-versi 2>/dev/null || echo "-")
-STAGING=$(mktemp -d)
-trap 'rm -rf "$STAGING"' EXIT
-versi_terbaru="-"
-if curl -fsSL --connect-timeout 15 --retry 3 -o "$STAGING/SHA256SUMS" "$MANIFEST_URL" 2>/dev/null \
-    && curl -fsSL --connect-timeout 15 --retry 3 -o "$STAGING/versi.txt" "$VERSI_URL" 2>/dev/null \
-    && grep " versi.txt$" "$STAGING/SHA256SUMS" | sed "s| versi.txt$| $STAGING/versi.txt|" | sha256sum -c - >/dev/null 2>&1 \
-    && grep -Eq '^[0-9]+\.[0-9]+$' "$STAGING/versi.txt"; then
-    versi_terbaru=$(cat "$STAGING/versi.txt")
+MODUL=(haproxy ws-go xray-core nginx dropbear-custom badvpn udp-custom \
+       menuutama kill-virus domain scriptbackup menussh menuvmess menuvless \
+       menutrojan auto-kill-ssh auto-kill-xray pondasivps monitor)
+if [ -n "${RIZKI18_DAFTAR_MODUL:-}" ]; then
+    # shellcheck disable=SC2206
+    MODUL=($RIZKI18_DAFTAR_MODUL)
 fi
-echo -e "${TLAV}Versi terpasang : ${NC}${TGOLD}$versi_terpasang${NC}"
-echo -e "${TLAV}Versi terbaru   : ${NC}${TGOLD}$versi_terbaru${NC}"
-if [ "$versi_terpasang" = "$versi_terbaru" ] && [ "$versi_terbaru" != "-" ]; then
-    echo -e "${TGOLD}Script sudah versi terbaru. Upgrade tidak diperlukan.${NC}"
-    echo ""
-fi
-read -p "$(echo -e "${TBLUE}Lanjutkan upgrade? [y/n]: ${NC}")" jawab
-if [ "$jawab" != "y" ] && [ "$jawab" != "Y" ]; then
-    echo -e "${TLAV}Upgrade dibatalkan.${NC}"
-    exit 0
-fi
-echo ""
-echo -e "${TLAV}Password sama dengan password installer.${NC}"
-echo -e "${TLAV}Jika lupa, tanyakan langsung kepada admin/kreator:${NC}"
-echo -e "${BWHITE}WhatsApp : https://wa.me/6281994752984${NC}"
-echo -e "${BWHITE}Telegram : https://t.me/mrapandi${NC}"
-echo ""
-read -s -p "$(echo -e "${TBLUE}[?] Masukkan Password Instalasi : ${NC}")" input_password
-echo ""
-echo ""
-sidik_jari=$(printf '%s' "$input_password" | sha256sum | cut -d' ' -f1)
-if [ "$sidik_jari" != "afbb8ed951afd2149841a6c17c65e5f816633f6d8ba1a9fc975482f1c8243954" ]; then
-    echo -e "${BRED}[x] Akses Ditolak! Password yang Anda masukkan salah.${NC}"
-    echo -e "${TLAV}Untuk info password, tanyakan langsung kepada admin/kreator lewat WhatsApp/Telegram di atas.${NC}"
-    exit 1
-fi
-echo -e "${BGREEN}[OK] Password Diterima! Memulai upgrade...${NC}"
-sleep 2
-clear
+SERVICE_INTI=(haproxy xray nginx dropbear ws-http badvpn udp-custom fail2ban)
+
+STAGING=""
+RESUME=0
+VERSI_ASAL="-"
+VERSI_TUJUAN="-"
+AKUN_SSH_AWAL=""
+AKUN_XRAY_AWAL=""
+
+catat() {
+    local dir
+    dir=$(dirname "$LOG_FILE")
+    mkdir -p "$dir" 2>/dev/null || return 0
+    touch "$LOG_FILE" 2>/dev/null || return 0
+    chmod 600 "$LOG_FILE" 2>/dev/null
+    printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$LOG_FILE" 2>/dev/null
+}
+
+info()  { echo -e "${TLAV}$*${NC}"; catat "$*"; }
+ok()    { echo -e "${BGREEN}[OK] $*${NC}"; catat "[OK] $*"; }
+gagal() { echo -e "${BRED}[x] $*${NC}"; catat "[x] $*"; }
 
 # ============================================================
-# BACKUP & RESTORE OTOMATIS
+# Hitung akun: SSH = user uid>=1000 selain nobody di /etc/passwd;
+# Xray = jumlah entri email client di config.json.
+# ============================================================
+hitung_akun_ssh() {
+    local f="$ROOT_PREFIX/etc/passwd"
+    [ -f "$f" ] || { echo 0; return; }
+    awk -F: '$3>=1000 && $1!="nobody" {n++} END {print n+0}' "$f"
+}
+hitung_akun_xray() {
+    local f="$ROOT_PREFIX/usr/local/etc/xray/config.json"
+    [ -f "$f" ] || { echo 0; return; }
+    grep -o '"email"' "$f" 2>/dev/null | wc -l | tr -d ' '
+}
+
+# Config yang ada harus valid; yang tidak ada dilewati.
+cek_config_valid() {
+    local xray_cfg="$ROOT_PREFIX/usr/local/etc/xray/config.json"
+    local hap_cfg="$ROOT_PREFIX/etc/haproxy/haproxy.cfg"
+    if [ "$SIMULASI" = "1" ]; then
+        [ "${RIZKI18_CONFIG_VALID:-1}" = "1" ]
+        return
+    fi
+    if [ -f "$xray_cfg" ] && command -v xray >/dev/null 2>&1; then
+        xray run -test -config "$xray_cfg" >/dev/null 2>&1 || {
+            gagal "Config Xray saat ini tidak valid ($xray_cfg). Perbaiki dulu (xray run -test -config $xray_cfg), lalu jalankan upgrade lagi. Belum ada yang diubah."
+            return 1; }
+    fi
+    if [ -f "$hap_cfg" ] && command -v haproxy >/dev/null 2>&1; then
+        haproxy -c -f "$hap_cfg" >/dev/null 2>&1 || {
+            gagal "Config HAProxy saat ini tidak valid ($hap_cfg). Perbaiki dulu (haproxy -c -f $hap_cfg), lalu jalankan upgrade lagi. Belum ada yang diubah."
+            return 1; }
+    fi
+    if command -v nginx >/dev/null 2>&1 && [ -d "$ROOT_PREFIX/etc/nginx" ]; then
+        nginx -t >/dev/null 2>&1 || {
+            gagal "Config nginx saat ini tidak valid. Perbaiki dulu (nginx -t), lalu jalankan upgrade lagi. Belum ada yang diubah."
+            return 1; }
+    fi
+    return 0
+}
+
+service_ada() { systemctl cat "$1" >/dev/null 2>&1; }
+
+# ============================================================
+# PREFLIGHT: jalan SEBELUM sistem diubah (sebelum backup dan
+# sebelum modul pertama). Gagal = berhenti, versi lama tetap jalan.
+# Versi tujuan sudah diambil+terverifikasi sebelum ini.
+# ============================================================
+preflight() {
+    local uid sisa_kb svc mati=""
+    uid="${RIZKI18_UID_OVERRIDE:-$(id -u)}"
+    if [ "$uid" -ne 0 ]; then
+        gagal "Jalankan sebagai root. Masuk sebagai root (sudo -i), lalu jalankan upgrade lagi."
+        return 1
+    fi
+
+    VERSI_ASAL=$(cat "$VERSION_FILE" 2>/dev/null || echo "-")
+    if ! printf '%s' "$VERSI_ASAL" | grep -Eq '^[0-9]+\.[0-9]+$'; then
+        gagal "Versi terpasang tidak terbaca dari $VERSION_FILE (isi: '$VERSI_ASAL'). Upgrade hanya untuk VPS yang sudah terinstall script ini; untuk install baru pakai install.sh. Belum ada yang diubah."
+        return 1
+    fi
+
+    sisa_kb=$(df -Pk / | awk 'NR==2 {print $4}')
+    if [ -n "$sisa_kb" ] && [ "$sisa_kb" -lt "$MIN_DISK_KB" ]; then
+        gagal "Ruang disk tidak cukup untuk backup + modul upgrade: sisa $((sisa_kb/1024)) MB, butuh minimal $((MIN_DISK_KB/1024)) MB. Bebaskan disk dulu, lalu jalankan upgrade lagi. Belum ada yang diubah."
+        return 1
+    fi
+
+    if [ "${RIZKI18_LEWATI_CEK_APT:-0}" != "1" ] && command -v fuser >/dev/null 2>&1; then
+        if fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1 || fuser /var/lib/apt/lists/lock >/dev/null 2>&1; then
+            gagal "apt/dpkg sedang dipakai proses lain (mungkin update otomatis). Tunggu beberapa menit sampai selesai, lalu jalankan upgrade lagi. Belum ada yang diubah."
+            return 1
+        fi
+    fi
+
+    cek_config_valid || return 1
+
+    # Service inti yang sudah mati sebelum upgrade: peringatkan
+    # jelas. Interaktif boleh lanjut dengan konfirmasi (mungkin
+    # upgrade memang untuk memperbaikinya); non-interaktif berhenti.
+    if [ "$SIMULASI" != "1" ] || [ "${RIZKI18_CEK_SERVICE:-0}" = "1" ]; then
+        for svc in "${SERVICE_INTI[@]}"; do
+            if service_ada "$svc" && ! systemctl is-active --quiet "$svc"; then
+                mati="$mati $svc"
+            fi
+        done
+    fi
+    if [ -n "$mati" ]; then
+        echo -e "${TGOLD}PERINGATAN: service berikut sudah tidak aktif sebelum upgrade:${NC}${BWHITE}$mati${NC}"
+        catat "PERINGATAN preflight: service sudah mati sebelum upgrade:$mati"
+        info "Upgrade bisa saja memperbaikinya, tapi bisa juga gagal di tengah. Periksa dulu: systemctl status$mati"
+        if [ "${RIZKI18_LANJUT_SERVICE_MATI:-0}" = "1" ]; then
+            info "Dilanjutkan atas konfirmasi (RIZKI18_LANJUT_SERVICE_MATI=1)."
+        elif [ -t 0 ] && [ "$SIMULASI" != "1" ]; then
+            local jawab_mati=""
+            read -r -p "$(echo -e "${TBLUE}Tetap lanjutkan upgrade? [y/n]: ${NC}")" jawab_mati
+            if [ "$jawab_mati" != "y" ] && [ "$jawab_mati" != "Y" ]; then
+                info "Upgrade dibatalkan sebelum mengubah apa pun. Perbaiki service di atas dulu, lalu jalankan upgrade lagi."
+                return 1
+            fi
+        else
+            gagal "Upgrade non-interaktif dihentikan karena ada service mati sebelum upgrade:$mati. Perbaiki dulu, atau jalankan interaktif untuk mengonfirmasi lanjut. Belum ada yang diubah."
+            return 1
+        fi
+    fi
+
+    ok "Preflight lolos: versi $VERSI_ASAL -> $VERSI_TUJUAN, disk cukup, config valid."
+    return 0
+}
+
+# ============================================================
+# CHECKPOINT per modul + meta upgrade (versi asal/tujuan,
+# file backup, jumlah akun awal). Resume hanya untuk versi
+# tujuan yang sama; tujuan beda = checkpoint dibersihkan.
+# ============================================================
+META_FILE() { echo "$STATE_DIR/meta"; }
+
+sudah_selesai() { [ -f "$STATE_DIR/$1.done" ]; }
+
+tandai_selesai() {
+    mkdir -p "$STATE_DIR" || return 1
+    chmod 700 "$STATE_DIR" 2>/dev/null
+    local tmp="$STATE_DIR/.$1.done.tmp"
+    printf 'modul=%s\nversi_asal=%s\nversi_tujuan=%s\nwaktu=%s\n' \
+        "$1" "$VERSI_ASAL" "$VERSI_TUJUAN" "$(date '+%Y-%m-%d %H:%M:%S')" > "$tmp" || return 1
+    chmod 600 "$tmp" 2>/dev/null
+    mv "$tmp" "$STATE_DIR/$1.done"
+}
+
+jumlah_selesai() {
+    local n=0 nama
+    for nama in "${MODUL[@]}"; do sudah_selesai "$nama" && n=$((n+1)); done
+    echo "$n"
+}
+
+meta_baca() { # $1=kunci
+    [ -f "$(META_FILE)" ] || return 1
+    grep -E "^$1=" "$(META_FILE)" | head -n1 | cut -d= -f2-
+}
+
+meta_tulis() {
+    mkdir -p "$STATE_DIR" || return 1
+    chmod 700 "$STATE_DIR" 2>/dev/null
+    local tmp="$STATE_DIR/.meta.tmp"
+    {
+        printf 'versi_asal=%s\n' "$VERSI_ASAL"
+        printf 'versi_tujuan=%s\n' "$VERSI_TUJUAN"
+        printf 'file_backup=%s\n' "$FILE_BACKUP_UPGRADE"
+        printf 'akun_ssh_awal=%s\n' "$AKUN_SSH_AWAL"
+        printf 'akun_xray_awal=%s\n' "$AKUN_XRAY_AWAL"
+        printf 'waktu_mulai=%s\n' "$(date '+%Y-%m-%d %H:%M:%S')"
+    } > "$tmp" || return 1
+    chmod 600 "$tmp" 2>/dev/null
+    mv "$tmp" "$(META_FILE)"
+}
+
+bersihkan_state() {
+    rm -f "$STATE_DIR"/*.done "$(META_FILE)" 2>/dev/null
+}
+
+# Deteksi upgrade sebagian. Mengembalikan 0 = boleh lanjut.
+deteksi_resume() {
+    local tujuan_lama selesai total pilihan
+    tujuan_lama=$(meta_baca versi_tujuan || echo "")
+    selesai=$(jumlah_selesai); total=${#MODUL[@]}
+
+    if [ -n "$tujuan_lama" ] && [ "$tujuan_lama" != "$VERSI_TUJUAN" ]; then
+        info "Checkpoint upgrade lama menuju versi $tujuan_lama ditemukan, tapi versi tujuan sekarang $VERSI_TUJUAN. Checkpoint lama dibersihkan; upgrade dimulai bersih agar tidak campur versi."
+        bersihkan_state
+        RESUME=0
+        return 0
+    fi
+
+    if [ "$selesai" -eq 0 ] && [ -z "$tujuan_lama" ]; then
+        RESUME=0
+        return 0
+    fi
+
+    echo -e "${TGOLD}==================================================${NC}"
+    echo -e "${TGOLD}  UPGRADE SEBELUMNYA BELUM SELESAI ($selesai/$total modul, tujuan $VERSI_TUJUAN)  ${NC}"
+    echo -e "${TGOLD}==================================================${NC}"
+    info "Modul yang sudah selesai akan dilewati, backup awal dipakai lagi."
+    pilihan="${RIZKI18_RESUME:-}"
+    if [ -z "$pilihan" ]; then
+        if [ -t 0 ] && [ "$SIMULASI" != "1" ]; then
+            read -r -p "$(echo -e "${TBLUE}[L]anjutkan / [U]lang dari awal / [B]atal? [L] ${NC}")" pilihan
+        else
+            pilihan="L"
+        fi
+    fi
+    case "$pilihan" in
+        [Uu]*|ulang)
+            info "Memulai ulang dari awal: checkpoint dihapus, backup baru dibuat, semua modul dijalankan lagi."
+            bersihkan_state
+            RESUME=0 ;;
+        [Bb]*|batal)
+            info "Upgrade dibatalkan. Jalankan upgrade lagi bila ingin melanjutkan."
+            return 1 ;;
+        *)
+            info "Melanjutkan upgrade dari modul yang belum selesai."
+            RESUME=1
+            # Pakai lagi backup + hitungan akun dari awal upgrade,
+            # bukan keadaan setengah ter-upgrade sekarang.
+            FILE_BACKUP_UPGRADE=$(meta_baca file_backup || echo "")
+            AKUN_SSH_AWAL=$(meta_baca akun_ssh_awal || echo "")
+            AKUN_XRAY_AWAL=$(meta_baca akun_xray_awal || echo "")
+            VERSI_ASAL=$(meta_baca versi_asal || echo "$VERSI_ASAL") ;;
+    esac
+    return 0
+}
+
+# Verifikasi ringan sesudah modul jalan; checkpoint hanya
+# ditulis bila ini lolos.
+verifikasi_modul() {
+    local nama="$1"
+    [ "$SIMULASI" = "1" ] && return 0
+    case "$nama" in
+        haproxy)        systemctl is-active --quiet haproxy ;;
+        ws-go)          systemctl is-active --quiet ws-http ;;
+        xray-core)      systemctl is-active --quiet xray ;;
+        nginx)          systemctl is-active --quiet nginx ;;
+        dropbear-custom) systemctl is-active --quiet dropbear ;;
+        badvpn)         systemctl is-active --quiet badvpn ;;
+        udp-custom)     systemctl is-active --quiet udp-custom ;;
+        menuutama)      [ -x "$ROOT_PREFIX/usr/local/bin/menu" ] ;;
+        kill-virus)     [ -x "$ROOT_PREFIX/usr/local/bin/hancurkan-virus" ] ;;
+        domain)         [ -x "$ROOT_PREFIX/usr/bin/domain" ] ;;
+        scriptbackup)   [ -x "$ROOT_PREFIX/usr/local/bin/backup" ] ;;
+        menussh)        [ -x "$ROOT_PREFIX/usr/bin/add-ssh" ] ;;
+        menuvmess)      [ -x "$ROOT_PREFIX/usr/bin/add-vmess" ] ;;
+        menuvless)      [ -x "$ROOT_PREFIX/usr/bin/add-vless" ] ;;
+        menutrojan)     [ -x "$ROOT_PREFIX/usr/bin/add-trojan" ] ;;
+        auto-kill-ssh)  [ -x "$ROOT_PREFIX/usr/local/bin/ssh-limit.sh" ] ;;
+        auto-kill-xray) [ -x "$ROOT_PREFIX/usr/local/bin/xray-limit.sh" ] ;;
+        pondasivps)     systemctl is-active --quiet fail2ban ;;
+        monitor)        [ -x "$ROOT_PREFIX/usr/bin/monitor" ] ;;
+        *)              return 0 ;;
+    esac
+}
+
+jalankan_modul() {
+    local nama="$1" status
+    if sudah_selesai "$nama"; then
+        info "Modul $nama sudah selesai sebelumnya, dilewati (resume)."
+        return 0
+    fi
+    echo -e "${TGOLD}>>> Mengeksekusi Modul : ${BWHITE}$nama${NC}"
+    catat ">>> Mengeksekusi Modul: $nama"
+    (cd "$STAGING" && RIZKI18_UPGRADE=1 ./"$nama.sh") 2>&1 | tee -a "$LOG_FILE"
+    status=${PIPESTATUS[0]}
+    if [ "$status" -ne 0 ]; then
+        gagal "Modul $nama gagal (kode $status). Upgrade dihentikan di sini, data akun dikembalikan dari backup."
+        info "Perbaiki penyebabnya, lalu jalankan upgrade lagi: modul yang sudah selesai dilewati dan upgrade dilanjutkan dari modul $nama."
+        info "Log lengkap: $LOG_FILE"
+        return 1
+    fi
+    if ! verifikasi_modul "$nama"; then
+        gagal "Modul $nama selesai tapi verifikasi ringannya gagal (service/file hasil tidak ditemukan). Upgrade dihentikan di sini, data akun dikembalikan dari backup."
+        info "Periksa log di $LOG_FILE, perbaiki penyebabnya, lalu jalankan upgrade lagi untuk melanjutkan dari modul $nama."
+        return 1
+    fi
+    tandai_selesai "$nama"
+    ok "Modul $nama berhasil diperbarui!"
+    echo -e "${TLAV}--------------------------------------------------${NC}"
+    [ "$SIMULASI" = "1" ] || sleep 3
+    return 0
+}
+
+# ============================================================
+# VERIFIKASI AKHIR: penanda versi hanya ditulis sesudah ini
+# lolos. Gagal = upgrade dianggap gagal, checkpoint dipertahankan
+# agar bisa dilanjutkan sesudah penyebabnya diperbaiki.
+# ============================================================
+verifikasi_akhir() {
+    local selesai total svc ssh_kini xray_kini
+    selesai=$(jumlah_selesai); total=${#MODUL[@]}
+    if [ "$selesai" -ne "$total" ]; then
+        gagal "Verifikasi akhir gagal: baru $selesai dari $total modul selesai. Penanda versi tidak diubah; jalankan upgrade lagi untuk melanjutkan."
+        return 1
+    fi
+    cek_config_valid || {
+        gagal "Verifikasi akhir gagal: config tidak valid. Penanda versi tidak diubah; perbaiki config lalu jalankan upgrade lagi untuk melanjutkan."
+        return 1; }
+    if [ "$SIMULASI" != "1" ] || [ "${RIZKI18_CEK_SERVICE:-0}" = "1" ]; then
+        for svc in "${SERVICE_INTI[@]}"; do
+            if service_ada "$svc" && ! systemctl is-active --quiet "$svc"; then
+                gagal "Verifikasi akhir gagal: service $svc tidak aktif. Periksa: systemctl status $svc dan log $LOG_FILE. Penanda versi tidak diubah; jalankan upgrade lagi untuk melanjutkan."
+                return 1
+            fi
+        done
+    fi
+    ssh_kini=$(hitung_akun_ssh); xray_kini=$(hitung_akun_xray)
+    if [ -n "$AKUN_SSH_AWAL" ] && [ "$ssh_kini" -ne "$AKUN_SSH_AWAL" ]; then
+        gagal "Verifikasi akhir gagal: jumlah akun SSH berubah ($AKUN_SSH_AWAL -> $ssh_kini). Penanda versi tidak diubah. Backup awal tetap ada di $FILE_BACKUP_UPGRADE; periksa lalu jalankan upgrade lagi untuk melanjutkan."
+        return 1
+    fi
+    if [ -n "$AKUN_XRAY_AWAL" ] && [ "$xray_kini" -ne "$AKUN_XRAY_AWAL" ]; then
+        gagal "Verifikasi akhir gagal: jumlah client Xray berubah ($AKUN_XRAY_AWAL -> $xray_kini). Penanda versi tidak diubah. Backup awal tetap ada di $FILE_BACKUP_UPGRADE; periksa lalu jalankan upgrade lagi untuk melanjutkan."
+        return 1
+    fi
+    ok "Verifikasi akhir lolos: service aktif, config valid, akun SSH $ssh_kini dan client Xray $xray_kini sama seperti sebelum upgrade."
+    return 0
+}
+
+
+# ============================================================
+# BACKUP & RESTORE OTOMATIS (dipertahankan dari versi semula)
 # Backup data akun/konfigurasi sebelum modul pertama jalan,
 # restore data saja (bukan file program) sesudah upgrade
 # selesai atau gagal di tengah. Simpan 3 backup terbaru.
 # Format arsip sama dengan menu [12] Backup/Restore.
 # ============================================================
-BACKUP_UPGRADE_DIR="/root/backup"
+BACKUP_UPGRADE_DIR="${RIZKI18_BACKUP_DIR:-/root/backup}"
 FILE_BACKUP_UPGRADE=""
 RESTORE_SELESAI=0
 
@@ -303,142 +592,296 @@ rapikan_backup_upgrade() {
     done
 }
 
+
 gagal_upgrade() {
-    echo -e "${BRED}[x] Upgrade gagal. Mengembalikan data akun...${NC}"
-    restore_backup_otomatis
-    rapikan_backup_upgrade
-    echo -e "${TLAV}Versi script tidak diubah. Periksa penyebabnya lalu coba lagi.${NC}"
+    # Hanya restore bila backup awal memang sudah dibuat;
+    # kegagalan preflight/unduh awal tidak mengubah apa pun.
+    if [ -n "$FILE_BACKUP_UPGRADE" ] && [ -f "$FILE_BACKUP_UPGRADE" ]; then
+        echo -e "${BRED}[x] Upgrade gagal. Mengembalikan data akun...${NC}"
+        catat "[x] Upgrade gagal; mengembalikan data akun dari backup awal."
+        if [ "$SIMULASI" = "1" ]; then
+            RESTORE_SELESAI=1
+        else
+            restore_backup_otomatis
+            rapikan_backup_upgrade
+        fi
+    fi
+    echo -e "${TLAV}Penanda versi tidak diubah. Checkpoint dipertahankan: jalankan upgrade lagi untuk melanjutkan dari modul yang gagal.${NC}"
+    catat "Upgrade berhenti; checkpoint dipertahankan untuk resume. Log: $LOG_FILE"
     exit 1
 }
 
-# Terputus di tengah (Ctrl+C / terminal mati): data tetap dikembalikan
-trap 'echo ""; gagal_upgrade' INT TERM HUP
+# Ambil + verifikasi versi tujuan dan manifest sebelum apa pun
+# diubah; ini juga cek konektivitas GitHub di preflight.
+ambil_versi_tujuan() {
+    if [ "$SIMULASI" = "1" ]; then
+        VERSI_TUJUAN="${RIZKI18_VERSI_TUJUAN:-2.39}"
+        return 0
+    fi
+    if curl -fsSL --connect-timeout 15 --retry 3 -o "$STAGING/SHA256SUMS" "$MANIFEST_URL" 2>/dev/null \
+        && curl -fsSL --connect-timeout 15 --retry 3 -o "$STAGING/versi.txt" "$VERSI_URL" 2>/dev/null \
+        && grep " versi.txt$" "$STAGING/SHA256SUMS" | sed "s| versi.txt$| $STAGING/versi.txt|" | sha256sum -c - >/dev/null 2>&1 \
+        && grep -Eq '^[0-9]+\.[0-9]+$' "$STAGING/versi.txt"; then
+        VERSI_TUJUAN=$(cat "$STAGING/versi.txt")
+        return 0
+    fi
+    gagal "Tidak bisa mengambil/memverifikasi versi terbaru dari GitHub. Periksa koneksi internet/DNS VPS, lalu jalankan upgrade lagi. Belum ada yang diubah."
+    return 1
+}
 
-if ! buat_backup_otomatis; then
-    echo -e "${BRED}[x] Upgrade dihentikan demi keamanan data akun.${NC}"
-    exit 1
-fi
-echo ""
+siapkan_modul() {
+    local nama input_password="$1"
+    if [ "$SIMULASI" = "1" ]; then
+        STAGING="${RIZKI18_MODUL_DIR:?RIZKI18_MODUL_DIR wajib diisi saat simulasi}"
+        for nama in "${MODUL[@]}"; do
+            if [ ! -f "$STAGING/$nama.sh" ] || ! bash -n "$STAGING/$nama.sh"; then
+                gagal "Modul simulasi $nama tidak ada/rusak. Upgrade dihentikan!"
+                return 1
+            fi
+            chmod +x "$STAGING/$nama.sh"
+        done
+        ok "Semua modul simulasi siap."
+        return 0
+    fi
+    # Unduh + verifikasi semua modul dulu: kegagalan di sini
+    # terjadi sebelum modul pertama jalan.
+    info "Mengunduh dan memverifikasi semua modul..."
+    for nama in "${MODUL[@]}"; do
+        if ! curl -fsSL --connect-timeout 15 --retry 3 -o "$STAGING/$nama.enc" "$BASE_URL/$nama.enc"; then
+            gagal "Gagal mengunduh modul $nama. Periksa koneksi GitHub, lalu jalankan upgrade lagi untuk melanjutkan."
+            return 1
+        fi
+        if ! grep " modul/$nama.enc$" "$STAGING/SHA256SUMS" | sed "s| modul/$nama.enc$| $STAGING/$nama.enc|" | sha256sum -c - >/dev/null 2>&1; then
+            gagal "Verifikasi SHA256 modul $nama gagal. Upgrade dihentikan demi keamanan; coba lagi beberapa saat, atau hubungi admin bila terus gagal."
+            return 1
+        fi
+        # Password lewat fd, tidak tampil di daftar proses (ps aux).
+        if ! base64 -d "$STAGING/$nama.enc" | openssl enc -d -aes-256-cbc -pbkdf2 -iter 50000 -pass fd:3 -out "$STAGING/$nama.sh" 3<<<"$input_password" 2>/dev/null; then
+            gagal "Gagal membuka modul $nama. Upgrade dihentikan!"
+            return 1
+        fi
+        if ! bash -n "$STAGING/$nama.sh"; then
+            gagal "Modul $nama rusak. Upgrade dihentikan!"
+            return 1
+        fi
+        chmod +x "$STAGING/$nama.sh"
+    done
+    ok "Semua modul terverifikasi."
+    echo ""
+    return 0
+}
 
-# --- UNDUH + VERIFIKASI SEMUA MODUL DULU ---
-# Kegagalan unduh/verifikasi terjadi sebelum modul pertama jalan,
-# jadi tidak ada versi program campur setengah baru setengah lama.
-MODUL=(haproxy ws-go xray-core nginx dropbear-custom badvpn udp-custom \
-       menuutama kill-virus domain scriptbackup menussh menuvmess menuvless \
-       menutrojan auto-kill-ssh auto-kill-xray pondasivps monitor)
-echo -e "${TLAV}Mengunduh dan memverifikasi semua modul...${NC}"
-if [ ! -s "$STAGING/SHA256SUMS" ]; then
-    if ! curl -fsSL --connect-timeout 15 --retry 3 -o "$STAGING/SHA256SUMS" "$MANIFEST_URL"; then
-        echo -e "${BRED}[x] Gagal mengunduh daftar verifikasi modul.${NC}"
-        gagal_upgrade
-    fi
-fi
-for nama in "${MODUL[@]}"; do
-    if ! curl -fsSL --connect-timeout 15 --retry 3 -o "$STAGING/$nama.enc" "$BASE_URL/$nama.enc"; then
-        echo -e "${BRED}[x] Gagal mengunduh modul $nama.${NC}"
-        gagal_upgrade
-    fi
-    if ! grep " modul/$nama.enc$" "$STAGING/SHA256SUMS" | sed "s| modul/$nama.enc$| $STAGING/$nama.enc|" | sha256sum -c - >/dev/null 2>&1; then
-        echo -e "${BRED}[x] Verifikasi SHA256 modul $nama gagal.${NC}"
-        gagal_upgrade
-    fi
-    # Password lewat fd, tidak tampil di daftar proses (ps aux).
-    if ! base64 -d "$STAGING/$nama.enc" | openssl enc -d -aes-256-cbc -pbkdf2 -iter 50000 -pass fd:3 -out "$STAGING/$nama.sh" 3<<<"$input_password" 2>/dev/null; then
-        echo -e "${BRED}[x] Gagal membuka modul $nama.${NC}"
-        gagal_upgrade
-    fi
-    if ! bash -n "$STAGING/$nama.sh"; then
-        echo -e "${BRED}[x] Modul $nama rusak.${NC}"
-        gagal_upgrade
-    fi
-    chmod +x "$STAGING/$nama.sh"
-done
-echo -e "${BGREEN}[OK] Semua modul terverifikasi.${NC}"
-echo ""
-
-run_module() {
-    local nama="$1"
-    echo -e "${TGOLD}>>> Mengeksekusi Modul : ${BWHITE}$nama${NC}"
-    (cd "$STAGING" && RIZKI18_UPGRADE=1 ./"$nama.sh")
-    local status=$?
-    if [ $status -eq 0 ]; then
-        echo -e "${BGREEN}[OK] Modul $nama berhasil diperbarui!${NC}"
-    else
-        echo -e "${BRED}[x] Gagal memperbarui $nama. Upgrade dihentikan!${NC}"
+main() {
+    # Kunci anti-jalan-bersamaan: install/upgrade tidak boleh
+    # jalan dua sekaligus. Kunci lepas sendiri saat selesai.
+    mkdir -p "$(dirname "$LOCK_FILE")" 2>/dev/null
+    exec 8>"$LOCK_FILE"
+    if ! flock -n 8; then
+        gagal "Proses install/upgrade lain sedang berjalan. Tunggu sampai selesai, lalu coba lagi."
         return 1
     fi
-    echo -e "${TLAV}--------------------------------------------------${NC}"
-    sleep 3
+
+    STAGING=$(mktemp -d)
+    # Saat simulasi STAGING menunjuk folder modul palsu milik
+    # pengujian; jangan dihapus.
+    trap 'if [ "$SIMULASI" != "1" ]; then rm -rf "$STAGING"; fi' EXIT
+
+    ambil_versi_tujuan || return 1
+    # Log per versi tujuan, agar gampang dikirim saat komplain.
+    if [ -z "${RIZKI18_LOG_FILE:-}" ]; then
+        LOG_FILE="$LOG_DIR/rizki18-upgrade-$VERSI_TUJUAN.log"
+    fi
+    catat "=== Upgrade Rizki18 dimulai: tujuan $VERSI_TUJUAN ==="
+
+    preflight || return 1
+    deteksi_resume || return 1
+
+    [ -t 1 ] && [ "$SIMULASI" != "1" ] && clear
+    echo -e "${TPINK}==================================================${NC}"
+    echo -e "${BWHITE}         UPGRADE SCRIPT - RIZKI18 PROJECT         ${NC}"
+    echo -e "${TGOLD}             >>> CIANJUR PRIDE <<<                ${NC}"
+    echo -e "${TBLUE}==================================================${NC}"
+    echo ""
+    echo -e "${TGOLD}PERINGATAN:${NC} ${TLAV}Upgrade akan memperbarui script.${NC}"
+    echo -e "${TLAV}Akun SSH dan Xray berisiko terhapus.${NC}"
+    echo -e "${TLAV}Backup akun dulu lewat menu [12] Backup/Restore${NC}"
+    echo -e "${TLAV}sebelum melanjutkan.${NC}"
+    echo -e "${TLAV}Upgrade juga membuat backup otomatis sebelum mulai${NC}"
+    echo -e "${TLAV}dan mengembalikan data akun sesudah selesai.${NC}"
+    echo ""
+    echo -e "${TLAV}Versi terpasang : ${NC}${TGOLD}$VERSI_ASAL${NC}"
+    echo -e "${TLAV}Versi terbaru   : ${NC}${TGOLD}$VERSI_TUJUAN${NC}"
+    if [ "$VERSI_ASAL" = "$VERSI_TUJUAN" ] && [ "$RESUME" != "1" ]; then
+        echo -e "${TGOLD}Script sudah versi terbaru. Upgrade tidak diperlukan.${NC}"
+        echo ""
+    fi
+
+    local input_password=""
+    if [ "$SIMULASI" != "1" ]; then
+        local jawab=""
+        read -r -p "$(echo -e "${TBLUE}Lanjutkan upgrade? [y/n]: ${NC}")" jawab
+        if [ "$jawab" != "y" ] && [ "$jawab" != "Y" ]; then
+            info "Upgrade dibatalkan."
+            return 0
+        fi
+        echo ""
+        echo -e "${TLAV}Password sama dengan password installer.${NC}"
+        echo -e "${TLAV}Jika lupa, tanyakan langsung kepada admin/kreator:${NC}"
+        echo -e "${BWHITE}WhatsApp : https://wa.me/6281994752984${NC}"
+        echo -e "${BWHITE}Telegram : https://t.me/mrapandi${NC}"
+        echo ""
+        read -s -p "$(echo -e "${TBLUE}[?] Masukkan Password Instalasi : ${NC}")" input_password
+        echo ""
+        echo ""
+        local sidik_jari
+        sidik_jari=$(printf '%s' "$input_password" | sha256sum | cut -d' ' -f1)
+        if [ "$sidik_jari" != "afbb8ed951afd2149841a6c17c65e5f816633f6d8ba1a9fc975482f1c8243954" ]; then
+            gagal "Akses Ditolak! Password yang Anda masukkan salah."
+            info "Untuk info password, tanyakan langsung kepada admin/kreator lewat WhatsApp/Telegram di atas."
+            return 1
+        fi
+        ok "Password Diterima! Memulai upgrade..."
+        sleep 2
+        [ -t 1 ] && clear
+    fi
+
+    # Terputus di tengah (Ctrl+C / terminal mati): data tetap
+    # dikembalikan, checkpoint dipertahankan untuk resume.
+    trap 'echo ""; gagal_upgrade' INT TERM HUP
+
+    # Backup awal hanya dibuat sekali. Saat resume, backup awal
+    # dipakai lagi agar data yang direstore adalah data sebelum
+    # upgrade, bukan keadaan setengah ter-upgrade.
+    if [ "$RESUME" = "1" ] && [ -n "$FILE_BACKUP_UPGRADE" ] && [ -f "$FILE_BACKUP_UPGRADE" ]; then
+        info "Resume: memakai backup awal $FILE_BACKUP_UPGRADE"
+        RESTORE_SELESAI=0
+    else
+        AKUN_SSH_AWAL=$(hitung_akun_ssh)
+        AKUN_XRAY_AWAL=$(hitung_akun_xray)
+        if [ "$SIMULASI" = "1" ]; then
+            mkdir -p "$BACKUP_UPGRADE_DIR"
+            chmod 700 "$BACKUP_UPGRADE_DIR" 2>/dev/null
+            FILE_BACKUP_UPGRADE="$BACKUP_UPGRADE_DIR/backup_upgrade_simulasi.tar.gz"
+            (umask 077; echo "backup simulasi" > "$FILE_BACKUP_UPGRADE")
+            chmod 600 "$FILE_BACKUP_UPGRADE" 2>/dev/null
+            ok "Backup otomatis tersimpan: $FILE_BACKUP_UPGRADE"
+        elif ! buat_backup_otomatis; then
+            gagal "Upgrade dihentikan demi keamanan data akun. Belum ada modul yang dijalankan."
+            return 1
+        fi
+        meta_tulis
+        echo ""
+    fi
+
+    siapkan_modul "$input_password" || gagal_upgrade
+    input_password=""
+
+    # Semua modul kecuali acme, agar sertifikat tidak disentuh.
+    local nama
+    for nama in "${MODUL[@]}"; do
+        jalankan_modul "$nama" || gagal_upgrade
+    done
+
+    # --- Alat SlowDNS (installer /usr/bin/slowdns) ---
+    if sudah_selesai "slowdns-alat"; then
+        info "Alat SlowDNS sudah diperbarui sebelumnya, dilewati (resume)."
+    elif [ "$SIMULASI" = "1" ]; then
+        tandai_selesai "slowdns-alat"
+        ok "Alat SlowDNS diperbarui (simulasi)."
+    else
+        echo -e "${TGOLD}>>> Memperbarui alat SlowDNS${NC}"
+        catat ">>> Memperbarui alat SlowDNS"
+        if curl -fsSL --connect-timeout 15 --retry 3 -o "$STAGING/slowdns.sh" "$SLOWDNS_URL" \
+            && curl -fsSL --connect-timeout 15 --retry 3 -o "$STAGING/SHA256SUMS.slowdns" "$SLOWDNS_SUMS_URL" \
+            && grep " slowdns.sh$" "$STAGING/SHA256SUMS.slowdns" | sed "s| slowdns.sh$| $STAGING/slowdns.sh|" | sha256sum -c - >/dev/null 2>&1 \
+            && bash -n "$STAGING/slowdns.sh"; then
+            install -m 755 "$STAGING/slowdns.sh" /usr/bin/slowdns
+            tandai_selesai "slowdns-alat"
+            ok "Alat SlowDNS diperbarui."
+        else
+            gagal "Gagal mengunduh/memverifikasi alat SlowDNS. Periksa koneksi GitHub, lalu jalankan upgrade lagi untuk melanjutkan dari langkah ini."
+            gagal_upgrade
+        fi
+    fi
+
+    # Kembalikan data akun, file program tetap versi baru.
+    echo ""
+    if [ "$SIMULASI" = "1" ]; then
+        RESTORE_SELESAI=1
+        ok "Data akun berhasil dikembalikan (simulasi)."
+    elif ! restore_backup_otomatis; then
+        rapikan_backup_upgrade
+        gagal "Restore data gagal. Penanda versi tidak diubah."
+        info "Restore manual lewat menu [12] Backup/Restore dari file di atas, lalu jalankan upgrade lagi untuk melanjutkan."
+        return 1
+    else
+        rapikan_backup_upgrade
+    fi
+
+    # Server SlowDNS pasangan terbaru bila sudah terpasang
+    # (domain NS ada); domain dan key dipertahankan slowdns.sh.
+    # Tanpa domain berarti belum dipasang: lewati.
+    if sudah_selesai "slowdns-server"; then
+        info "Server SlowDNS sudah diperbarui sebelumnya, dilewati (resume)."
+    elif [ "$SIMULASI" = "1" ]; then
+        tandai_selesai "slowdns-server"
+        ok "Server SlowDNS diperbarui (simulasi)."
+    elif [ -s /etc/slowdns/domain ]; then
+        echo ""
+        echo -e "${TGOLD}>>> Memasang server SlowDNS versi terbaru${NC}"
+        catat ">>> Memasang server SlowDNS versi terbaru"
+        # Restore ulang harus sungguhan bila langkah ini
+        # gagal/terputus, agar binary/unit lama kembali jalan.
+        RESTORE_SELESAI=0
+        if /usr/bin/slowdns install </dev/null 2>&1 | tee -a "$LOG_FILE"; then
+            RESTORE_SELESAI=1
+            tandai_selesai "slowdns-server"
+            ok "Server SlowDNS diperbarui."
+        else
+            gagal "Gagal memasang server SlowDNS versi terbaru. Jalankan upgrade lagi untuk melanjutkan dari langkah ini."
+            gagal_upgrade
+        fi
+    else
+        tandai_selesai "slowdns-server"
+    fi
+
+    # Verifikasi akhir dulu; penanda versi ditulis paling akhir.
+    if ! verifikasi_akhir; then
+        trap - INT TERM HUP
+        info "Checkpoint dipertahankan. Perbaiki penyebabnya, lalu jalankan upgrade lagi untuk melanjutkan. Log: $LOG_FILE"
+        return 1
+    fi
+    trap - INT TERM HUP
+
+    if [ "$SIMULASI" = "1" ]; then
+        mkdir -p "$(dirname "$VERSION_FILE")"
+        printf '%s\n' "$VERSI_TUJUAN" > "$VERSION_FILE"
+        chmod 644 "$VERSION_FILE"
+    elif [ -s "$STAGING/versi.txt" ] && grep -Eq '^[0-9]+\.[0-9]+$' "$STAGING/versi.txt"; then
+        install -m 644 "$STAGING/versi.txt" "$VERSION_FILE"
+    else
+        gagal "Penanda versi tidak terverifikasi. Penanda versi tidak diubah; jalankan upgrade lagi untuk melanjutkan dari langkah akhir ini."
+        return 1
+    fi
+
+    # Upgrade tuntas: checkpoint dibersihkan.
+    bersihkan_state
+    trap - EXIT
+    [ "$SIMULASI" = "1" ] || rm -rf "$STAGING"
+    catat "=== Upgrade selesai: $VERSI_ASAL -> $VERSI_TUJUAN ==="
+
+    echo ""
+    echo -e "${TPINK}==================================================${NC}"
+    echo -e "${BGREEN}  *** UPGRADE SCRIPT BERHASIL SELESAI! *** ${NC}"
+    echo -e "${BWHITE} Versi terpasang sekarang: $(cat "$VERSION_FILE" 2>/dev/null) ${NC}"
+    echo -e "${TBLUE}==================================================${NC}"
+    if [ "$SIMULASI" = "1" ] || [ ! -t 0 ]; then
+        return 0
+    fi
+    read -r -p "$(echo -e "${TBLUE}Tekan [ENTER] untuk kembali ke menu...${NC}")" _
+    menu
 }
 
-# Daftar modul yang diperbarui: semua modul, termasuk fondasi,
-# kecuali acme agar upgrade tidak menyentuh sertifikat.
-# Modul acme tetap dipasang install.sh untuk install baru.
-# Setiap modul lain yang diperbarui harus masuk daftar ini.
-for modul in "${MODUL[@]}"; do
-    run_module "$modul" || gagal_upgrade
-done
-
-echo -e "${TGOLD}>>> Memperbarui alat SlowDNS${NC}"
-if curl -fsSL --connect-timeout 15 --retry 3 -o "$STAGING/slowdns.sh" "$SLOWDNS_URL" \
-    && curl -fsSL --connect-timeout 15 --retry 3 -o "$STAGING/SHA256SUMS.slowdns" "$SLOWDNS_SUMS_URL" \
-    && grep " slowdns.sh$" "$STAGING/SHA256SUMS.slowdns" | sed "s| slowdns.sh$| $STAGING/slowdns.sh|" | sha256sum -c - >/dev/null 2>&1 \
-    && bash -n "$STAGING/slowdns.sh"; then
-    install -m 755 "$STAGING/slowdns.sh" /usr/bin/slowdns
-    echo -e "${BGREEN}[OK] Alat SlowDNS diperbarui.${NC}"
-else
-    echo -e "${BRED}[x] Gagal mengunduh/memverifikasi alat SlowDNS.${NC}"
-    gagal_upgrade
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+    main "$@"
 fi
-
-# Kembalikan data akun, file program tetap versi baru
-echo ""
-if ! restore_backup_otomatis; then
-    rapikan_backup_upgrade
-    echo -e "${BRED}[x] Restore data gagal. Versi script tidak diubah.${NC}"
-    echo -e "${TLAV}Restore manual lewat menu [12] Backup/Restore dari file di atas.${NC}"
-    exit 1
-fi
-rapikan_backup_upgrade
-
-# Server SlowDNS pasangan terbaru: langkah "Memperbarui alat
-# SlowDNS" di atas hanya mengganti installer /usr/bin/slowdns,
-# sedangkan binary server lama ikut direstore dari backup.
-# Bila SlowDNS sudah terpasang (domain NS ada), jalankan
-# installer-nya sekarang agar server SlowDNS satu binary ikut
-# naik versi; domain dan key dipertahankan slowdns.sh.
-# Tanpa domain berarti SlowDNS belum dipasang: lewati, pemasangan
-# tetap manual lewat menu SSH [5] sesudah NS didelegasikan.
-if [ -s /etc/slowdns/domain ]; then
-    echo ""
-    echo -e "${TGOLD}>>> Memasang server SlowDNS versi terbaru${NC}"
-    # Restore ulang harus sungguhan (bukan no-op) bila langkah ini
-    # gagal/terputus, agar binary/unit SlowDNS lama kembali jalan.
-    RESTORE_SELESAI=0
-    if /usr/bin/slowdns install </dev/null; then
-        RESTORE_SELESAI=1
-        echo -e "${BGREEN}[OK] Server SlowDNS diperbarui.${NC}"
-    else
-        echo -e "${BRED}[x] Gagal memasang server SlowDNS versi terbaru.${NC}"
-        gagal_upgrade
-    fi
-fi
-trap - INT TERM HUP
-
-# Penanda versi terpasang: staging terverifikasi manifest, baru dipasang.
-if [ -s "$STAGING/versi.txt" ] && grep -Eq '^[0-9]+\.[0-9]+$' "$STAGING/versi.txt"; then
-    install -m 644 "$STAGING/versi.txt" /etc/rizki18-versi
-else
-    echo -e "${BRED}[x] Penanda versi tidak terverifikasi. Versi script tidak diubah.${NC}"
-    exit 1
-fi
-trap - EXIT
-rm -rf "$STAGING"
-
-echo ""
-echo -e "${TPINK}==================================================${NC}"
-echo -e "${BGREEN}  *** UPGRADE SCRIPT BERHASIL SELESAI! *** ${NC}"
-echo -e "${BWHITE} Versi terpasang sekarang: $(cat /etc/rizki18-versi 2>/dev/null) ${NC}"
-echo -e "${TBLUE}==================================================${NC}"
-read -p "$(echo -e "${TBLUE}Tekan [ENTER] untuk kembali ke menu...${NC}")"
-menu
