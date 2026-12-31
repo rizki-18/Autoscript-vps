@@ -741,9 +741,15 @@ main() {
         read -s -p "$(echo -e "${TBLUE}[?] Masukkan Password Instalasi : ${NC}")" input_password
         echo ""
         echo ""
+        # Hash lambat PBKDF2-HMAC-SHA256 600 ribu iterasi + salt,
+        # agar password tidak bisa ditebak offline dari installer publik.
+        if ! command -v python3 >/dev/null 2>&1; then
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update >/dev/null 2>&1 && apt-get install -y python3-minimal >/dev/null 2>&1
+        fi
         local sidik_jari
-        sidik_jari=$(printf '%s' "$input_password" | sha256sum | cut -d' ' -f1)
-        if [ "$sidik_jari" != "afbb8ed951afd2149841a6c17c65e5f816633f6d8ba1a9fc975482f1c8243954" ]; then
+        sidik_jari=$(printf '%s' "$input_password" | python3 -c 'import sys,hashlib; print(hashlib.pbkdf2_hmac("sha256",sys.stdin.buffer.read(),bytes.fromhex("5f667e881606b118e9b167be272ed11c"),600000).hex())' 2>/dev/null)
+        if [ "$sidik_jari" != "1a9a8f1f064c087c463779456ef133c6c5e694df7da5e1a3b56d745203272a4b" ]; then
             gagal "Akses Ditolak! Password yang Anda masukkan salah."
             info "Untuk info password, tanyakan langsung kepada admin/kreator lewat WhatsApp/Telegram di atas."
             return 1
