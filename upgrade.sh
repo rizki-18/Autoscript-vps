@@ -520,7 +520,10 @@ restore_backup_otomatis() {
         cp -a "$staging/etc/dropbear/." /etc/dropbear/ 2>/dev/null
         chmod 600 /etc/dropbear/dropbear_*_host_key 2>/dev/null
     fi
-    [ -f "$staging/etc/haproxy/haproxy.cfg" ] && mkdir -p /etc/haproxy && cp -a "$staging/etc/haproxy/haproxy.cfg" /etc/haproxy/haproxy.cfg
+    # haproxy.cfg TIDAK direstore: modul haproxy baru saja menulisnya,
+    # restore versi lama akan membatalkan routing baru (mis. ntls
+    # port 80 di 2.40 tidak pernah terpasang lewat upgrade).
+    # Config lama tetap ada di file backup upgrade bila dibutuhkan.
     [ -f "$staging/etc/nginx/sites-available/kamuflase" ] && mkdir -p /etc/nginx/sites-available && cp -a "$staging/etc/nginx/sites-available/kamuflase" /etc/nginx/sites-available/kamuflase
     [ -f "$staging/usr/bin/udp/config.json" ] && mkdir -p /usr/bin/udp && cp -a "$staging/usr/bin/udp/config.json" /usr/bin/udp/config.json && chmod 600 /usr/bin/udp/config.json
     [ -f "$staging/etc/fail2ban/jail.local" ] && mkdir -p /etc/fail2ban && cp -a "$staging/etc/fail2ban/jail.local" /etc/fail2ban/jail.local
