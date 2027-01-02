@@ -45,7 +45,7 @@ MIN_DISK_KB="${RIZKI18_MIN_DISK_KB:-2097152}"
 
 MODUL=(acme haproxy ws-go xray-core nginx dropbear-custom badvpn udp-custom \
        menuutama kill-virus domain scriptbackup menussh menuvmess menuvless \
-       menutrojan auto-kill-ssh auto-kill-xray pondasivps monitor)
+       menutrojan auto-kill-ssh auto-kill-xray pondasivps monitor panel)
 if [ -n "${RIZKI18_DAFTAR_MODUL:-}" ]; then
     # shellcheck disable=SC2206
     MODUL=($RIZKI18_DAFTAR_MODUL)
@@ -220,6 +220,7 @@ verifikasi_modul() {
         auto-kill-xray) [ -x "$ROOT_PREFIX/usr/local/bin/xray-limit.sh" ] ;;
         pondasivps)     systemctl is-active --quiet fail2ban ;;
         monitor)        [ -x "$ROOT_PREFIX/usr/bin/monitor" ] ;;
+        panel)          [ -x "$ROOT_PREFIX/usr/local/bin/r18panel" ] && [ -x "$ROOT_PREFIX/usr/local/bin/panel-menu.sh" ] ;;
         *)              return 0 ;;
     esac
 }
@@ -234,6 +235,12 @@ jalankan_modul() {
     catat ">>> Mengeksekusi Modul: $nama"
     (cd "$STAGING" && ./"$nama.sh") 2>&1 | tee -a "$LOG_FILE"
     status=${PIPESTATUS[0]}
+    if [ "$status" -ne 0 ] && [ "$nama" = "panel" ]; then
+        # Panel opsional: kegagalannya tidak menggagalkan keseluruhan.
+        gagal "Modul panel gagal (kode $status), dilewati. Panel bisa dipasang ulang dari menu [18] sesudah selesai."
+        tandai_selesai "$nama"
+        return 0
+    fi
     if [ "$status" -ne 0 ]; then
         gagal "Modul $nama gagal (kode $status). Instalasi dihentikan di sini."
         info "Perbaiki penyebabnya, lalu jalankan installer lagi: modul yang sudah selesai akan dilewati dan instalasi dilanjutkan dari modul $nama."
