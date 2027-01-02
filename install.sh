@@ -51,6 +51,12 @@ if [ -n "${RIZKI18_DAFTAR_MODUL:-}" ]; then
     MODUL=($RIZKI18_DAFTAR_MODUL)
 fi
 
+# Modul menu: isinya memasang menu interaktif; stdin WAJIB /dev/null agar
+# menu tidak terbuka dan menunggu input di tengah install/upgrade
+# (bug 2.46: upgrade interaktif macet di menuutama). Modul lain tetap
+# mewarisi stdin karena acme butuh input domain/email saat install.
+MODUL_MENU=(menuutama menussh menuvmess menuvless menutrojan monitor domain scriptbackup kill-virus)
+
 STAGING=""
 RESUME=0
 
@@ -233,7 +239,11 @@ jalankan_modul() {
     fi
     echo -e "${TGOLD}>>> Mengeksekusi Modul : ${BWHITE}$nama${NC}"
     catat ">>> Mengeksekusi Modul: $nama"
-    (cd "$STAGING" && ./"$nama.sh") 2>&1 | tee -a "$LOG_FILE"
+    if printf '%s\n' "${MODUL_MENU[@]}" | grep -qx "$nama"; then
+        (cd "$STAGING" && ./"$nama.sh" </dev/null) 2>&1 | tee -a "$LOG_FILE"
+    else
+        (cd "$STAGING" && ./"$nama.sh") 2>&1 | tee -a "$LOG_FILE"
+    fi
     status=${PIPESTATUS[0]}
     if [ "$status" -ne 0 ] && [ "$nama" = "panel" ]; then
         # Panel opsional: kegagalannya tidak menggagalkan keseluruhan.
